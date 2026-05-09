@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(npm install -g pnpm@latest 2>&1)",
+      "PowerShell(pnpm --version)",
+      "PowerShell(npm install -g pnpm@10 2>&1)",
+      "PowerShell(npm install -g \"pnpm@^11\" 2>&1)",
+      "PowerShell(corepack --version 2>&1)",
+      "PowerShell(corepack enable pnpm 2>&1)",
+      "PowerShell(pnpm --version 2>&1)",
+      "PowerShell(Get-ChildItem \"c:\\\\Users\\\\masam\\\\OneDrive\\\\Documents\\\\MyDocuments\\\\.entity\\\\高木正宗\\\\プロジェクト\\\\kakeibo-diary\\\\node_modules\\\\@kakeibo\" -Force | ForEach-Object { \"$\\($_.Name\\) -> $\\($_.Target\\)\" })",
+      "PowerShell(docker --version 2>&1)",
+      "PowerShell(docker info --format \"{{.ServerVersion}}\" 2>&1)",
+      "PowerShell(docker info 2>&1)",
+      "PowerShell(Get-Process \"Docker Desktop\" -ErrorAction SilentlyContinue)"
+    ]
+  }
+}
