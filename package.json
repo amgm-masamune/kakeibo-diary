@@ -1,15 +1,19 @@
 {
   "name": "kakeibo-diary",
   "private": true,
+  "packageManager": "npm@10.9.0",
   "engines": {
-    "node": ">=20"
+    "node": "20.x"
   },
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "apps/*/*",
+    "packages/*",
+    "packages/*/*"
   ],
   "scripts": {
     "dev": "turbo dev",
+    "dev:proto1": "turbo dev --filter=@kakeibo/proto1-api --filter=@kakeibo/proto1-web",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
@@ -26,3 +30,4 @@
     "prettier": "^3.4.2"
   }
 }
+
