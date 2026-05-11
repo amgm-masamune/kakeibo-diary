@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RecordType {
+  ACTIVITY
+  DAILY_ACTIVITY
+  MONTHLY_ACTIVITY
+  YEARLY_ACTIVITY
+  PROJECT
+}
+
+model Record {
+  id   String     @id @default(cuid())
+  type RecordType
+
+  title String
+  body  String?
+
+  // Tree hierarchy
+  parentId String?
+  parent   Record?  @relation("RecordTree", fields: [parentId], references: [id])
+  children Record[] @relation("RecordTree")
+
+  // Activity fields
+  startAt  DateTime?
+  endAt    DateTime?
+  location String?
+
+  // Which DailyActivity owns this Activity (denormalized)
+  dailyId         String?
+  daily           Record?  @relation("DailyActivities", fields: [dailyId], references: [id])
+  ownedActivities Record[] @relation("DailyActivities")
+
+  // DailyActivity linked list
+  prevDailyId String?  @unique
+  prevDaily   Record?  @relation("DailyChain", fields: [prevDailyId], references: [id])
+  nextDaily   Record?  @relation("DailyChain")
+
+  // Daily -> Monthly
+  monthlyId     String?
+  monthly       Record?  @relation("MonthlyDailys", fields: [monthlyId], references: [id])
+  monthlyDailys Record[] @relation("MonthlyDailys")
+
+  // Daily -> Yearly
+  yearlyId     String?
+  yearly       Record?  @relation("YearlyDailys", fields: [yearlyId], references: [id])
+  yearlyDailys Record[] @relation("YearlyDailys")
+
+  // Monthly -> Yearly
+  monthlyYearlyId String?
+  monthlyYearly   Record?  @relation("YearlyMonthlys", fields: [monthlyYearlyId], references: [id])
+  yearlyMonthlys  Record[] @relation("YearlyMonthlys")
+
+  // Used for MONTHLY_ACTIVITY and YEARLY_ACTIVITY
+  year  Int?
+  month Int?
+
+  payments   Payment[]
+  recordTags RecordTag[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([type, year, month])
+  @@index([type])
+  @@index([dailyId])
+  @@index([parentId])
+  @@index([startAt])
+  @@index([monthlyId])
+  @@index([yearlyId])
+  @@index([year, month])
+}
+
+model Tag {
+  id              String      @id @default(cuid())
+  name            String      @unique
+  color           String?
+  isSystemDefined Boolean     @default(false)
+  isDeletable     Boolean     @default(true)
+  recordTags      RecordTag[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RecordTag {
+  recordId String
+  record   Record @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  tagId    String
+  tag      Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([recordId, tagId])
+}
+
+model PaymentCategory {
+  id              String    @id @default(cuid())
+  name            String    @unique
+  color           String?
+  isSystemDefined Boolean   @default(false)
+  isDeletable     Boolean   @default(true)
+  payments        Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Payment {
+  id     String  @id @default(cuid())
+  amount Int
+  note   String?
+
+  categoryId String
+  category   PaymentCategory @relation(fields: [categoryId], references: [id])
+
+  recordId String
+  record   Record @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SavedFilter {
+  id         String @id @default(cuid())
+  name       String @unique
+  conditions Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

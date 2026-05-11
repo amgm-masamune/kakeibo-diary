@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "turbo dev",
     "dev:proto1": "turbo dev --filter=@kakeibo/proto1-api --filter=@kakeibo/proto1-web",
+    "dev:proto2": "turbo dev --filter=@kakeibo/proto2-api --filter=@kakeibo/proto2-web",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
