@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kakeibo-diary-proto1-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: kakeibo_diary_p1
+    ports:
+      - "5432:5432"
+    volumes:
+      - kakeibo_proto1_db:/var/lib/postgresql/data
+
+volumes:
+  kakeibo_proto1_db:

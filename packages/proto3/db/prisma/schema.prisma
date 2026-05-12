@@ -1,0 +1,113 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// -----------------------------------------------
+// Record: polymorphic base for Project / Activity / DailyActivity / Monthly / Yearly
+// -----------------------------------------------
+model Record {
+  id        String     @id @default(cuid())
+  type      RecordType
+  title     String
+  body      String?
+  isPrimary Boolean    @default(true)
+
+  // Tree hierarchy: parent can be any Record type
+  parentId String?
+  parent   Record?  @relation("RecordTree", fields: [parentId], references: [id])
+  children Record[] @relation("RecordTree")
+
+  // Activity-like fields
+  startAt DateTime?
+  endAt   DateTime?
+
+  // Denormalized: which DailyActivity does this Activity belong to?
+  dailyId         String?
+  daily           Record?  @relation("DailyActivities", fields: [dailyId], references: [id])
+  ownedActivities Record[] @relation("DailyActivities")
+
+  // DailyActivity chain: linked list
+  prevDailyId String? @unique
+  prevDaily   Record? @relation("DailyChain", fields: [prevDailyId], references: [id])
+  nextDaily   Record? @relation("DailyChain")
+
+  payments   Payment[]
+  recordTags RecordTag[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type])
+  @@index([dailyId])
+  @@index([parentId])
+  @@index([startAt])
+}
+
+enum RecordType {
+  PROJECT
+  ACTIVITY
+  DAILY_ACTIVITY
+  MONTHLY_ACTIVITY
+  YEARLY_ACTIVITY
+}
+
+// -----------------------------------------------
+// Tag
+// -----------------------------------------------
+model Tag {
+  id              String  @id @default(cuid())
+  name            String  @unique
+  isSystemDefined Boolean @default(false)
+  isDeletable     Boolean @default(true)
+  color           String?
+
+  recordTags RecordTag[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RecordTag {
+  recordId String
+  tagId    String
+
+  record Record @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([recordId, tagId])
+}
+
+// -----------------------------------------------
+// Payment
+// -----------------------------------------------
+model Payment {
+  id       String  @id @default(cuid())
+  category String
+  amount   Int
+  note     String?
+
+  recordId String
+  record   Record @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([recordId])
+}
+
+// -----------------------------------------------
+// SavedFilter
+// -----------------------------------------------
+model SavedFilter {
+  id         String @id @default(cuid())
+  name       String @unique
+  conditions Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
