@@ -18,6 +18,7 @@
     "dev:proto3": "turbo dev --filter=@kakeibo/proto3-api --filter=@kakeibo/proto3-web",
     "dev:proto4": "turbo dev --filter=@kakeibo/proto4",
     "dev:proto5": "turbo dev --filter=@kakeibo/proto5",
+    "dev:proto6": "turbo dev --filter=@kakeibo/proto6",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
@@ -35,5 +36,11 @@
   },
   "dependencies": {
     "vite": "^8.0.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "@types/react": "^19.2.14",
+      "@types/react-dom": "^19.2.0"
+    }
   }
 }

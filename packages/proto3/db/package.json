@@ -1,5 +1,5 @@
 {
-  "name": "@kakeibo/proto1-db",
+  "name": "@kakeibo/proto3-db",
   "version": "0.0.0",
   "private": true,
   "type": "module",
