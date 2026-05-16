@@ -1,7 +1,7 @@
 import * as React from "react";
 import { trpc } from "../../lib/trpc";
 import { Badge } from "../ui/Badge";
-import { SYSTEM_TAG_NAMES } from "@kakeibo/proto1-domain";
+import { SYSTEM_TAG_NAMES } from "@kakeibo/proto3-domain";
 
 interface Props {
   value: string[];

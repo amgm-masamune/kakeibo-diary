@@ -1,4 +1,4 @@
-import { prisma } from "@kakeibo/proto1-db";
+import { prisma } from "@kakeibo/proto3-db";
 
 export const createContext = () => ({
   prisma,

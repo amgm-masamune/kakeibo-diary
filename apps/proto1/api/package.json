@@ -12,8 +12,8 @@
   "dependencies": {
     "@hono/node-server": "^1.13.7",
     "@hono/trpc-server": "^0.3.4",
-    "@kakeibo/proto1-db": "*",
-    "@kakeibo/proto1-domain": "*",
+    "@kakeibo/proto1-db": "workspace:*",
+    "@kakeibo/proto1-domain": "workspace:*",
     "@trpc/server": "^11.0.0",
     "hono": "^4.6.20",
     "zod": "^3.24.1",

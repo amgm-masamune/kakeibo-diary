@@ -1,5 +1,5 @@
 {
-  "name": "@kakeibo/proto1-web",
+  "name": "@kakeibo/proto3-web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@kakeibo/proto1-domain": "*",
+    "@kakeibo/proto3-domain": "workspace:*",
     "@tanstack/react-query": "^5.62.7",
     "@tanstack/react-router": "^1.92.0",
     "@trpc/client": "^11.0.0-rc.660",

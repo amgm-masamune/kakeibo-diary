@@ -3,8 +3,8 @@ import * as React from "react";
 import { trpc } from "../lib/trpc";
 import { Button } from "../components/ui/Button";
 import { TagBadges } from "../components/common/TagMultiSelect";
-import { SYSTEM_TAG_NAMES } from "@kakeibo/proto1-domain";
-import type { RecordType } from "@kakeibo/proto1-domain";
+import { SYSTEM_TAG_NAMES } from "@kakeibo/proto3-domain";
+import type { RecordType } from "@kakeibo/proto3-domain";
 
 export const Route = createFileRoute("/records/")({
   component: RecordsList,

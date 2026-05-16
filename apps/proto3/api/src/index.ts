@@ -17,7 +17,7 @@ app.use(
   }),
 );
 
-app.get("/", (c) => c.json({ ok: true, service: "kakeibo-diary-proto1-api" }));
+app.get("/", (c) => c.json({ ok: true, service: "kakeibo-diary-proto3-api" }));
 
 app.use(
   "/trpc/*",
@@ -28,7 +28,7 @@ app.use(
 );
 
 const port = Number(process.env.PORT ?? 3000);
-console.log(`[proto1-api] listening on http://localhost:${port}`);
+console.log(`[proto3-api] listening on http://localhost:${port}`);
 serve({ fetch: app.fetch, port });
 
 export type AppRouter = typeof appRouter;

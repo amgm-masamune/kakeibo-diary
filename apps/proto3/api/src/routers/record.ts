@@ -3,7 +3,7 @@ import {
   updateRecordInputSchema,
   RecordType,
   SYSTEM_TAG_NAMES,
-} from "@kakeibo/proto1-domain";
+} from "@kakeibo/proto3-domain";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { publicProcedure, router } from "../trpc";

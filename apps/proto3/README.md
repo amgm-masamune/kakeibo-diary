@@ -1,6 +1,6 @@
-# Prototype 1 (proto1)
+# Prototype 1 (proto3)
 
-構造化された日記と家計簿を一元管理するPWAアプリ（proto1）。
+構造化された日記と家計簿を一元管理するPWAアプリ（proto3）。
 要件・設計は [.docs/projects/1_プロトタイプv1作成/](../../.docs/projects/1_プロトタイプv1作成/) を参照。
 
 ## 技術スタック
@@ -11,17 +11,17 @@
 | Frontend | React 18 + Vite 6 + TanStack Router + Tailwind v4 |
 | Backend | Hono + tRPC v11 |
 | Database | PostgreSQL 16 + Prisma 5 |
-| 共有パッケージ | `@kakeibo/proto1-domain`, `@kakeibo/proto1-db` |
+| 共有パッケージ | `@kakeibo/proto3-domain`, `@kakeibo/proto3-db` |
 
 ## プロジェクト構成
 
 ```
-apps/proto1/
+apps/proto3/
 ├── api/                # Hono + tRPC (port 3000)
 ├── web/                # React (port 5173)
-└── docker-compose.yml  # DB for proto1 (port 5432)
+└── docker-compose.yml  # DB for proto3 (port 5432)
 
-packages/proto1/
+packages/proto3/
 ├── domain/             # 共有の型・Zodスキーマ
 └── db/                 # Prisma スキーマ・クライアント
 ```
@@ -45,19 +45,19 @@ npm install
 ### 3. 環境変数
 
 ```bash
-cp apps/proto1/api/.env.example apps/proto1/api/.env
+cp apps/proto3/api/.env.example apps/proto3/api/.env
 ```
 
 ### 4. PostgreSQL の起動
 
 ```bash
-docker compose -f apps/proto1/docker-compose.yml up -d
+docker compose -f apps/proto3/docker-compose.yml up -d
 ```
 
 ### 5. DB スキーマ反映 + シード
 
 ```bash
-cd packages/proto1/db
+cd packages/proto3/db
 # Windows PowerShell の場合
 $env:DATABASE_URL="postgresql://postgres:password@localhost:5432/kakeibo_diary_p1"
 npx prisma db push
@@ -69,16 +69,16 @@ npx tsx prisma/seed.ts
 ルートから一括:
 
 ```bash
-npm run dev:proto1
+npm run dev:proto3
 ```
 
 個別:
 
 ```bash
 # API
-cd apps/proto1/api && npx tsx watch src/index.ts
+cd apps/proto3/api && npx tsx watch src/index.ts
 # Web
-cd apps/proto1/web && npx vite
+cd apps/proto3/web && npx vite
 ```
 
 - API: <http://localhost:3000>
@@ -87,7 +87,7 @@ cd apps/proto1/web && npx vite
 ## Prisma 関連コマンド
 
 ```bash
-cd packages/proto1/db
+cd packages/proto3/db
 npx prisma studio
 npx prisma db push
 npx tsx prisma/seed.ts

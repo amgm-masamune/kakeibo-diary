@@ -1,6 +1,6 @@
 import * as React from "react";
-import type { RecordType } from "@kakeibo/proto1-domain";
-import { SYSTEM_TAG_NAMES } from "@kakeibo/proto1-domain";
+import type { RecordType } from "@kakeibo/proto3-domain";
+import { SYSTEM_TAG_NAMES } from "@kakeibo/proto3-domain";
 import { Button } from "../ui/Button";
 import { Input, Label, Textarea } from "../ui/Input";
 import { RecordPicker } from "../common/RecordPicker";

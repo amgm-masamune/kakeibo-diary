@@ -1,5 +1,5 @@
-import type { PrismaClient } from "@kakeibo/proto1-db";
-import { SYSTEM_TAG_NAMES } from "@kakeibo/proto1-domain";
+import type { PrismaClient } from "@kakeibo/proto3-db";
+import { SYSTEM_TAG_NAMES } from "@kakeibo/proto3-domain";
 import {
   dailyTitle,
   endOfDay,

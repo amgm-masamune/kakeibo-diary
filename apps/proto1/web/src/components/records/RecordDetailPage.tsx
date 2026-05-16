@@ -115,7 +115,7 @@ export function RecordDetailPage() {
           <>
             <Separator />
             <div>
-              <p className="text-sm font-medium mb-2">サブアクティビティ ({record.children.length})</p>
+              <p className="text-sm font-medium mb-2">子アクティビティ ({record.children.length})</p>
               <div className="space-y-2">
                 {record.children.map((child) => (
                   <Link key={child.id} to="/records/$id" params={{ id: child.id }}>

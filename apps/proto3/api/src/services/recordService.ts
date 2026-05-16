@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@kakeibo/proto1-db";
+import type { PrismaClient } from "@kakeibo/proto3-db";
 import { TRPCError } from "@trpc/server";
 import { onDailyClosed } from "./dailyService";
 

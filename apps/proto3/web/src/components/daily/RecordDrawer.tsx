@@ -12,7 +12,7 @@ import {
   type DrawerState,
   type RecordDraft,
 } from "./types";
-import { SYSTEM_TAG_NAMES } from "@kakeibo/proto1-domain";
+import { SYSTEM_TAG_NAMES } from "@kakeibo/proto3-domain";
 
 interface Props {
   state: DrawerState;

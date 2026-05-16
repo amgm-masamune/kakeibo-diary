@@ -1,7 +1,7 @@
 import {
   createPaymentInputSchema,
   updatePaymentInputSchema,
-} from "@kakeibo/proto1-domain";
+} from "@kakeibo/proto3-domain";
 import { z } from "zod";
 import { publicProcedure, router } from "../trpc";
 

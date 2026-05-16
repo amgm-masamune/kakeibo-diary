@@ -1,4 +1,4 @@
-import type { RecordType } from "@kakeibo/proto1-domain";
+import type { RecordType } from "@kakeibo/proto3-domain";
 
 export interface RecordWithRelations {
   id: string;
