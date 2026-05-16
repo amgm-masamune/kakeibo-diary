@@ -1,6 +1,0 @@
-{
-  "/daily/[date]/page": "app/daily/[date]/page.js",
-  "/page": "app/page.js",
-  "/records/page": "app/records/page.js",
-  "/tags/page": "app/tags/page.js"
-}
