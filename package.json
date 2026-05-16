@@ -1,7 +1,7 @@
 {
   "name": "kakeibo-diary",
   "private": true,
-  "packageManager": "npm@10.9.0",
+  "packageManager": "pnpm@11.1.1",
   "engines": {
     "node": "20.x"
   },
@@ -15,6 +15,9 @@
     "dev": "turbo dev",
     "dev:proto1": "turbo dev --filter=@kakeibo/proto1-api --filter=@kakeibo/proto1-web",
     "dev:proto2": "turbo dev --filter=@kakeibo/proto2-api --filter=@kakeibo/proto2-web",
+    "dev:proto3": "turbo dev --filter=@kakeibo/proto3-api --filter=@kakeibo/proto3-web",
+    "dev:proto4": "turbo dev --filter=@kakeibo/proto4",
+    "dev:proto5": "turbo dev --filter=@kakeibo/proto5",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
@@ -25,10 +28,12 @@
     "format": "prettier --write \"**/*.{ts,tsx,json,css,md}\""
   },
   "devDependencies": {
-    "turbo": "^2.3.3",
-    "typescript": "^5.7.2",
     "@types/node": "^20.17.10",
-    "prettier": "^3.4.2"
+    "prettier": "^3.4.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "vite": "^8.0.12"
   }
 }
-
