@@ -1,0 +1,119 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================================
+   Design tokens — derived from the Claude Design prototype
+   in .docs/projects/9_ClaudeDesign版デザイン適用/ui-design.
+   ========================================================= */
+:root {
+  /* Surfaces */
+  --bg: #F7F4EC;
+  --surface: #FFFFFF;
+  --surface-2: #FBF8F1;
+  --surface-elevated: #FFFFFF;
+  --divider: #E8E1D2;
+  --border: #E8E1D2;
+
+  /* Ink scale (text) */
+  --ink-1: #1F1A14;
+  --ink-2: #4B423A;
+  --ink-3: #7A6F62;
+  --ink-4: #A89D8E;
+  --ink-5: #C9C0B0;
+  --text-primary: var(--ink-1);
+  --text-secondary: var(--ink-3);
+  --text-tertiary: var(--ink-4);
+
+  /* Project / accent colors */
+  --proj-kamakura: #E07A5F;
+  --proj-life:     #4FA08A;
+  --proj-home:     #8B7DBE;
+  --proj-lecture:  #5681C2;
+  --accent-500: var(--proj-kamakura);
+  --accent-600: #C56849;
+
+  /* Activity kind colors */
+  --kind-meal:        #E0A12F;
+  --kind-meal-soft:   #FBEFD6;
+  --kind-move:        #5681C2;
+  --kind-move-soft:   #E1EAF6;
+  --kind-pay:         #B07AB2;
+  --kind-pay-soft:    #F1E5F2;
+  --kind-sight:       #E07A5F;
+  --kind-sight-soft:  #FBE5DC;
+  --kind-routine:     #4FA08A;
+  --kind-routine-soft:#DCEDE6;
+  --kind-task:        #C26B6B;
+  --kind-task-soft:   #F4DCDC;
+  --kind-onsen:       #2EA0A8;
+  --kind-onsen-soft:  #D2ECEF;
+  --kind-sleep:       #5A5A86;
+  --kind-sleep-soft:  #E0E0EC;
+  --kind-rest:        #8B8071;
+  --kind-rest-soft:   #EBE6DB;
+
+  /* Importance backgrounds */
+  --imp-high:   #FCEDE6;
+  --imp-medium: #FFFFFF;
+  --imp-low:    #F4F0E5;
+
+  /* Typography */
+  --font-en: "Inter", "Helvetica Neue", "Arial", sans-serif;
+  --font-jp: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+  --font-mono: "JetBrains Mono", "Menlo", monospace;
+  --font-display: "Zen Old Mincho", "Noto Serif JP", serif;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(60,52,40,.06), 0 1px 3px rgba(60,52,40,.05);
+  --shadow-md: 0 4px 14px rgba(60,52,40,.08), 0 2px 4px rgba(60,52,40,.06);
+  --shadow-lg: 0 18px 40px rgba(60,52,40,.14), 0 6px 12px rgba(60,52,40,.08);
+
+  /* Layout */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--ink-1);
+  font-family: var(--font-jp);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "palt";
+}
+
+* { box-sizing: border-box; }
+button { cursor: pointer; background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+
+.font-en  { font-family: var(--font-en); font-feature-settings: "tnum"; }
+.font-mono-num { font-family: var(--font-mono); font-feature-settings: "tnum"; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 999px; }
+
+/* Sticky page headers reused in editor / settings pages */
+.glass-header {
+  background: rgba(247, 244, 236, 0.82);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border-bottom: 1px solid var(--divider);
+}
+
+@keyframes slide-up {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+.animate-slide-up { animation: slide-up 240ms cubic-bezier(.2,.8,.2,1); }
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.animate-fade-in { animation: fade-in 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-up, .animate-fade-in { animation: none; }
+}

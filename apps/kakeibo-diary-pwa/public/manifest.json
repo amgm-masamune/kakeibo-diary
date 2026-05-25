@@ -1,0 +1,19 @@
+{
+  "name": "Kakeibo Diary",
+  "short_name": "KakeiboDiary",
+  "description": "情報を整理しながら記録する、丁寧な日記アプリ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAFAF7",
+  "theme_color": "#2E8FCB",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

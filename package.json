@@ -2,9 +2,6 @@
   "name": "kakeibo-diary",
   "private": true,
   "packageManager": "pnpm@11.1.1",
-  "engines": {
-    "node": "20.x"
-  },
   "workspaces": [
     "apps/*",
     "apps/*/*",
@@ -19,6 +16,7 @@
     "dev:proto4": "turbo dev --filter=@kakeibo/proto4",
     "dev:proto5": "turbo dev --filter=@kakeibo/proto5",
     "dev:proto6": "turbo dev --filter=@kakeibo/proto6",
+    "dev:pwa": "turbo dev --filter=@kakeibo/kakeibo-diary-pwa",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
@@ -41,6 +39,9 @@
     "overrides": {
       "@types/react": "^19.2.14",
       "@types/react-dom": "^19.2.0"
-    }
+    },
+    "ignoredBuiltDependencies": [
+      "core-js-pure"
+    ]
   }
 }
