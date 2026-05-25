@@ -9,7 +9,7 @@
 
 ## 技術スタック
 
-- PWA・LocalStorage
+- PWA・ブラウザ内DB（LocalStorage or IndexedDB or SQLite+データ保存）
 - pnpm モノレポ
 - StoryBook
 
