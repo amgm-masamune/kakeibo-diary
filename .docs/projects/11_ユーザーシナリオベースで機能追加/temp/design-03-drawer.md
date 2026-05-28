@@ -1,0 +1,301 @@
+# 設計 03 — 編集ドロワー（保存タイミング・ロールバック・レイアウト）
+
+> 関連: [01 ドメインモデル](./design-01-domain-model.md) / [02 ビジネスルール](./design-02-business-rules.md) / [04 画面・UI](./design-04-screens-ui.md) / [05 プリセット](./design-05-activity-presets.md)
+
+本ファイルは、要件の中核である **単一の編集ドロワー** を定義する。
+
+決定事項（ユーザー確認済み）: 既存の読み取り専用 `ActivityDrawer`（`components/drawer/activity-drawer.tsx`）と、別ページ編集 `/activities/[id]/edit`（`components/forms/activity-editor.tsx`）を **統合し、1つの編集ドロワーに集約**する。
+
+---
+
+## 1. 役割と置き換え範囲
+
+| 旧 | 新 |
+| --- | --- |
+| `ActivityDrawer`（概要のみ・編集不可） | 削除。新 `ActivityDrawer` に置換 |
+| `/activities/[id]/edit` ページ + `ActivityEditor` | 削除（または薄いラッパ）。ドロワーに集約 |
+| `CreateSheet`（簡易追加） | 削除。新ドロワーの「新規モード」に統合 |
+| `useActivityEditor` フック | 新 `useDrawerSession` に発展的に置換 |
+
+新ドロワーは **新規作成 / 編集 / 就寝作成 / プリセット起動** のすべてを担う単一コンポーネント。
+
+---
+
+## 2. ドロワーの開き方（呼び出し I/F）
+
+Jotai atom（`state/ui.ts`）を1本化する。
+
+```ts
+type DrawerIntent =
+  | { mode: "edit"; activityId: ActivityId }
+  | { mode: "create"; placement?: Placement; preset?: ActivityPresetId; editorMode?: "normal" | "payment" }
+  | { mode: "createSleep" };   // 就寝ボタン用（種類=就寝固定, payment不可）
+
+export const drawerIntentAtom = atom<DrawerIntent | null>(null);  // null = 閉
+```
+
+旧 `drawerActivityAtom` / `createSheetOpenAtom` / `createSheetDefaultProjectIdAtom` / `createSheetShowOngoingAtom` は廃止し `drawerIntentAtom` に集約。
+
+呼び出し例:
+- タイムラインのカードタップ → `{ mode:"edit", activityId }`
+- FAB（+） → `{ mode:"create" }`（placement は既定 anchor を内部算出。[02 §3.2](./design-02-business-rules.md)）
+- 進行中ボタン → `{ mode:"edit", activityId }`（TC-RPL-02）
+- 「就寝」ボタン → `{ mode:"createSleep" }`（TC-TLB-06）
+- プリセット → `{ mode:"create", preset: presetId }`（TC-TLB-04）
+- ダッシュボードの起床/就寝/日記タップ → デイリードロワー（別物。[04 §2](./design-04-screens-ui.md)）
+
+---
+
+## 3. 保存タイミング（確定ボタンなし）
+
+要件 L73-77 / TC-RBK-01。
+
+- ドロワーに **確定ボタンは無い**。フォーム値は **デバウンス 400ms** で DB に flush。さらに以下のタイミングで即 flush:
+  - ドロワーを閉じる（× / 背景タップ / 戻る）。
+  - 種類・配置・編集モードなど **構造に関わる変更**（即時 flush）。
+- flush は `saveActivityDraftTracked()`（§5）を通し、[02 §1](./design-02-business-rules.md) の時刻制約を毎回解決する。
+- `useLiveQuery` 経由でタイムライン/ダッシュボードは即時反映。
+
+---
+
+## 4. ロールバック設計（セッション・スナップショット）
+
+要件 L73-79 / TC-RBK-02〜06。確定ボタンが無い代わりに「キャンセル」で開いた時点へ戻す。
+
+```mermaid
+stateDiagram-v2
+  [*] --> Opening
+  Opening --> Editing: 開幕処理（create=空行作成/anchor完了, edit=読込）
+  Editing --> Editing: 編集 → デバウンス保存（即時DB反映）
+  Editing --> Committed: ×／背景／戻る
+  Editing --> RolledBack: キャンセル
+  Committed --> [*]: session 破棄（DBはそのまま）
+  RolledBack --> [*]: pre-image を復元
+```
+
+### 4.1 DrawerSession
+
+ドロワーを開くと `DrawerSession` を生成し、**触れた行の開いた時点の値（pre-image）** を遅延スナップショットする。永続化しない（メモリのみ）。
+
+```ts
+interface DrawerSession {
+  // 触れた行ごとの「開いた時点の値」。null = 開いた時点で存在しなかった（= 新規作成された）
+  originals: Map<ActivityId, Activity | null>;
+  // 触れたデイリー/セパレータの pre-image（デイリードロワー用）
+  originalDailies: Map<DailyId, Daily | null>;
+  originalSeparators: Map<DailySeparatorId, DailySeparator | null>;
+}
+```
+
+ルール:
+- ある行を **初めて書き換える直前**に、現在の DB 値を `originals` に記録（既に記録済みならスキップ）。
+- 新規作成した行は `originals.set(newId, null)`。
+
+### 4.2 各モードの開幕処理
+
+| モード | 開いた瞬間にやること | originals 記録 |
+| --- | --- | --- |
+| create（after） | 新規 Activity を初期状態で **DB に作成**（TC-RBK-03）。基準 anchor を完了（endedAt=新規startedAt, [02 §3.4](./design-02-business-rules.md)）（TC-RBK-05/06） | 新規 id→null、anchor→旧値 |
+| create（child） | 新規 Activity を作成（anchor は完了させない） | 新規 id→null |
+| edit | 既存値を読み込むだけ（DB 変更なし） | （書き換え時に遅延記録） |
+| createSleep | 就寝 Activity を作成 | 新規 id→null（境界変化で影響したデイリーも） |
+
+### 4.3 確定（コミット）
+
+- × / 背景 / 戻る で閉じる = **コミット**。最後の値を flush し、`session` を破棄するだけ（DB はそのまま）。
+- create で本文未入力など「空のまま閉じた」場合の扱いは §4.6。
+
+### 4.4 キャンセル
+
+「キャンセル」ボタン押下:
+
+- **新規作成（create）**: 確認なしで `session` をロールバック → 作成した空行を削除、anchor 完了を取り消し（TC-RBK-03, 06）。
+- **編集（edit）**: 変更があれば「変更を破棄しますか？」ポップアップ（TC-RBK-04）→ 破棄で `session` ロールバック。変更が無ければ即閉じる。
+
+```mermaid
+sequenceDiagram
+  actor U as ユーザー
+  participant D as ドロワー
+  participant DB as Dexie
+
+  U->>D: 「キャンセル」
+  alt 新規作成 (create)
+    D->>DB: 作成行を delete / anchor の endedAt を復元 (TC-RBK-03,05,06)
+  else 編集 (edit) かつ 変更あり
+    D->>U: 「変更を破棄しますか？」(TC-RBK-04)
+    U->>D: 破棄
+    D->>DB: pre-image を put で書き戻し (TC-RBK-02,05)
+  else 編集 かつ 変更なし
+    D->>D: そのまま閉じる
+  end
+  DB-->>U: 開いた時点の状態へ復帰
+```
+
+ロールバック手続き:
+
+```
+rollback(session):
+  for (id, original) of session.originals:
+     if original === null: db.activities.delete(id)     // 新規作成を取り消し
+     else:                 db.activities.put(original)   // pre-image を書き戻し（endedAt 含む, TC-RBK-05）
+  同様に originalDailies / originalSeparators を復元
+```
+
+`useLiveQuery` が pre-image を拾い、UI は開いた時点の状態に戻る。
+
+### 4.5 前アクティビティ完了のロールバック（TC-RBK-05/06）
+
+§4.2 のとおり after モードでは開幕に anchor を完了させ、その旧 `endedAt` を `originals` に記録済み。キャンセルで anchor の `endedAt` が必ず元（多くは `null`）に戻る。これは **add ドロワー特有の必須要件**で、§4.4 のロールバックに内包される。
+
+### 4.6 「空のまま閉じた」新規作成
+
+タイトル空・種類なし・支払いなしのまま × で閉じた場合、コミットせず **キャンセル相当（自動破棄）** とする。`isDraftEmpty(draft)` で判定。意図しない空行の残留を防ぐ。
+
+### 4.7 デバウンス flush とロールバックの整合
+
+- flush 済みの値はすべて DB にあり、`originals` には pre-image がある。途中まで保存→キャンセルでも開幕値に戻る。
+- 時刻制約の cascade で巻き添えになった行（祖先・直前兄弟）も §5 の tracked 保存が `originals` に記録するため、まとめて戻る。
+
+---
+
+## 5. tracked 保存 API
+
+`lib/db/activities.ts` に追加:
+
+```ts
+// 既存 saveActivityDraft をラップし、書き込み前に pre-image を session に退避
+saveActivityDraftTracked(input, session): Promise<ActivityId>
+completeActivityTracked(id, endedAtIso, session): Promise<void>
+deleteActivityTracked(id, session): Promise<void>
+```
+
+- トランザクション内で、`put`/`update` 対象（target・`constraint.updates` の各行・pendingChildren）について、未記録なら現在値を読み出し `session.originals` に入れてから書く。
+- 既存 `saveActivityDraft` のロジック（orderIndex 計算・`resolveTimeConstraints`・pendingChildren コミット）は再利用。
+
+---
+
+## 6. レイアウト（シンプル・コントラスト）
+
+要件 L40-58 / TC-DRW-01〜11。上から順に、面積コントラストを付ける。
+
+```
+┌─────────────────────────────────────────┐
+│ [×]                          ← 最上部・閉じる (TC-DRW-02)
+│                                           │
+│ ◇ 配置イメージ（小さめカード）         ← TC-DRW-03, AAB-07〜09
+│   [基準アクティビティ 名 / 時刻]        │
+│     └(+) 子に追加                        │  ← 2つの + (TC-AAB-09)
+│   [(+) ここに自分=追加アクティビティ]   │  ← 浮いた表示 (TC-AAB-08)
+│   〔最も近いプロジェクト〕半透明        │
+│                                           │
+│ [通常モード | 支払いモード]            ← トグル (TC-DRW-04)
+│                                           │
+│ 種類: [食事][移動][支払い]…            ← TC-DRW-05
+│                                           │
+│ ■■■ アクティビティ名（大きく）        ← 面積大 (TC-DRW-06)
+│                                           │
+│ 金額: ¥_____                            ← payment時のみ (TC-DRW-07)
+│ ─ 支払い詳細（折りたたみ）─            ← TC-PAY 群
+│                                           │
+│ 開始 [__:__]   終了 [__:__]            ← TC-DRW-08
+│                                           │
+│ メモ:                                    │
+│ ┌───────────────────────────┐  ← 広い (TC-DRW-09)
+│ │                                     │  │
+│ └───────────────────────────┘  │
+│                                           │
+│ プロジェクト: [サジェスト1行........]  ← TC-DRW-10, SUG
+│   直接:[旅行 ×]  継承:〔生活〕半透明   │
+│                                           │
+│        （間隔）                          │
+│ [キャンセル]            [削除]          ← 余白を挟む (TC-DRW-11)
+└─────────────────────────────────────────┘
+```
+
+面積コントラスト（TC-DRW-01）: アクティビティ名・メモは大面積、種類チップ・時刻は小面積、配置イメージは中面積。
+
+---
+
+## 7. 配置イメージ（TC-AAB-07〜12）
+
+ドロワー上部の小コンポーネント `PlacementPreview`。
+
+- 表示要素（最小限・アクティビティ名と時刻のみ。TC-AAB-08）:
+  - 基準アクティビティ 1つ（名前・時刻）。
+  - 追加するアクティビティ（**浮いた表示** = 影 + 半透明枠）。
+  - 基準に子がある場合は「子あり」の存在マークのみ（TC-AAB-07）。
+  - 最も近いプロジェクト（[02 §3](./design-02-business-rules.md) で導出）1つだけ。
+- `+` ボタン2カ所（TC-AAB-09）:
+  - 基準の直下（child）。
+  - 基準を終わらせて後ろ（after, 既定選択。TC-AAB-10）。
+  - 選択中の `+` 位置に「追加予定の自分」を表示。
+- 基準アクティビティをタップ → 候補ポップアップで差し替え（TC-AAB-12 / [02 §3.6](./design-02-business-rules.md)）。
+- **更新箇所のオレンジ点滅**（TC-AAB-11）: モード切替などで基準の終了時刻が変わるとき、その時刻表示を `animate-pulse` 相当のオレンジ（`--kind-…` ではなく警告系オレンジ）でうっすら点滅。
+
+> 編集モード（既存アクティビティ編集）では配置イメージは「現在位置の表示のみ」（+ は無効 or 非表示）。配置変更は新規作成時の関心事。
+
+---
+
+## 8. 支払い詳細 UI（TC-PAY-01〜06）
+
+- `editorMode === "payment"` のときのみ表示。
+- 既定で1件目を表示（[02 §2.2](./design-02-business-rules.md)）。
+- 「1つに見える」表現（TC-PAY-06）: 1件目は金額入力としてインラインに常時表示。2件目以降は折りたたみ、`+ 支払いを追加` で展開。合計のみ常時表示。複数あるときだけ「他N件」を示す。
+- 各支払いの入力: 金額 / 支払い時刻(=paidAt, 既定はアクティビティ開始日) / 支払い方法(methodId) / カテゴリ(labelId) / メモ(note)（TC-PAY-04）。
+- `PaymentDraft._key`（既存）で安定キー管理。
+
+---
+
+## 9. プロジェクト選択サジェスト（TC-SUG-01〜03）
+
+- 常時1行のサジェスト（チップ列）を表示（TC-SUG-01）。
+- テキスト入力で `suggestProjects(query, …)`（[02 §7](./design-02-business-rules.md)）を呼び更新（TC-SUG-02）。
+- 未入力時は最近使用順（TC-SUG-03）。
+- 直接プロジェクトは選択でチップ追加（×可）、継承プロジェクトは半透明・操作不可。
+
+---
+
+## 10. 状態管理: useDrawerSession
+
+```ts
+useDrawerSession(intent): {
+  draft: ActivityDraft;            // 01 §7 の拡張ドラフト
+  session: DrawerSession;          // ロールバック用
+  setField, addPayment, removePayment, setPlacement, setEditorMode,
+  addDirectProject, removeDirectProject,
+  cancel(): Promise<void>;         // §4.4
+  commitAndClose(): void;          // §4.3
+  isDirty: boolean;
+}
+```
+
+- 開幕で §4.2 の処理を実行し session を初期化。
+- フィールド変更は draft 更新 → デバウンス flush（§3）。
+- アンマウント時に未 flush 値を保存（コミット扱い、§4.6 の空判定を考慮）。
+
+---
+
+## 11. 影響を受けるファイル一覧
+
+| ファイル | 変更 |
+| --- | --- |
+| `components/drawer/activity-drawer.tsx` | 編集ドロワーへ全面改修 |
+| `components/drawer/create-sheet.tsx` | 削除（ドロワーに統合） |
+| `components/drawer/placement-preview.tsx`（新規） | 配置イメージ |
+| `components/drawer/payment-list.tsx`（新規） | 支払い詳細 |
+| `components/drawer/project-suggest.tsx`（新規） | サジェスト |
+| `app/activities/[id]/edit/`・`app/activities/new/` | 削除 or リダイレクト |
+| `components/forms/activity-editor.tsx` / `hooks/useActivityEditor.ts` | `useDrawerSession` に置換 |
+| `state/ui.ts` | `drawerIntentAtom` に一本化 |
+| `lib/db/activities.ts` | `*Tracked` API 追加 |
+
+---
+
+## 12. このファイルが対応するテストケース
+
+- TC-DRW-01〜11（ドロワー構造）: §6, §7, §8, §9
+- TC-AAB-07〜12（配置イメージ）: §7
+- TC-PAY-01〜06（支払い）: §8
+- TC-RBK-01〜06（保存・ロールバック）: §3, §4, §5
+- TC-SUG-01〜03（サジェスト）: §9
+- TC-RPL-02（進行中→ドロワー）: §2
