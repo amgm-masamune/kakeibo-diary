@@ -14,3 +14,9 @@ description: フロントエンドのコード生成・編集時に適用する�
 - 単体：Vitest（Jestスタイル）でのロジックの網羅的なテスト。
 - 結合: Vitest + JSDOM + testing library でのコンポーネント～ページの機能単位での、ロジックを含めたテスト。
 - E2E：Playwrightでのユーザーフローのテスト。
+
+## ツールの注意点
+
+- Playwright はデフォルトではクライアント上でのエラーが検知できない。
+  必ず検知するよう設定する。 `page.on('pageerror', (err) => { throw err; });`
+
