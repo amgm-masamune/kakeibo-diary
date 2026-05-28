@@ -1,14 +1,35 @@
-import type { Meta, StoryObj } from "@storybook/react";
-import { Fab } from "./Fab";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Fab } from "./fab";
 
-const meta: Meta<typeof Fab> = {
+const meta = {
   title: "Nav/Fab",
   component: Fab,
-  tags: ["autodocs"],
-  parameters: { layout: "fullscreen", nextjs: { appDirectory: true } },
-  decorators: [(S) => <div className="sb-phone" style={{ position: "relative", height: 200 }}><S/></div>],
-};
-export default meta;
-type Story = StoryObj<typeof Fab>;
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    (Story) => (
+      <div className="sb-phone h-screen bg-surface-sunken relative">
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof Fab>;
 
-export const Plus: Story = { args: { ariaLabel: "追加", icon: "plus" } };
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** FABのみ表示（データなし）。 */
+export const Default: Story = {
+  args: { hasData: false },
+};
+
+/** FAB + 「続けて記録」ボタン（データあり）。 */
+export const WithContinue: Story = {
+  name: "続けて記録ボタンあり",
+  args: { hasData: true },
+};
+
+/** カスタム ariaLabel。 */
+export const CustomLabel: Story = {
+  name: "カスタム ariaLabel",
+  args: { hasData: false, ariaLabel: "新しいアクティビティを追加" },
+};

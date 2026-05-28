@@ -3,7 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { saveActivityType } from "@/lib/db/masters";
 import { newActivityTypeId } from "@/lib/domain/ids";
-import { MasterListEditor } from "@/components/forms/MasterListEditor";
+import { MasterListEditor } from "@/components/forms/master-list-editor";
 import type { ActivityType, ActivityTypeId } from "@/lib/domain/types";
 
 export default function ActivityTypesPage() {

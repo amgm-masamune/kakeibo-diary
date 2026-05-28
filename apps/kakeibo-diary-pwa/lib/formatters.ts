@@ -42,7 +42,7 @@ export function durationLabel(startedAt: string, endedAt: string | null): string
   return `${h}時間${m}分`;
 }
 
-/** "1h 30m" / "45m" — terse English-flavored duration used in the prototype. */
+/** "1h 30m" / "45m" 形式の時間短縮表示。プロトタイプで使用する英語風フォーマット。 */
 export function durationShort(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
   const h = Math.floor(minutes / 60);
@@ -50,13 +50,13 @@ export function durationShort(minutes: number): string {
   return m === 0 ? `${h}h` : `${h}h${m}m`;
 }
 
-/** Minutes between two ISO datetime strings (endedAt may be null → now). */
+/** 2つの ISO 日時文字列の分差を返す（endedAt が null の場合は現在時刻を使用）。 */
 export function minutesBetween(startedAt: string, endedAt: string | null): number {
   const end = endedAt ? Date.parse(endedAt) : Date.now();
   return Math.max(0, Math.round((end - Date.parse(startedAt)) / 60000));
 }
 
-/** "06:50" formatted from an ISO datetime, supporting >24h ("25:00"). */
+/** ISO 日時から "06:50" 形式の文字列を返す。24時間超（"25:00"）にも対応。 */
 export function formatTimeOfDay(iso: string, dayStart: string | null = null): string {
   const t = new Date(iso);
   if (!dayStart) return formatTime(iso);
@@ -68,7 +68,7 @@ export function formatTimeOfDay(iso: string, dayStart: string | null = null): st
   return `${hOffset.toString().padStart(2, "0")}:${m}`;
 }
 
-/** ISO datetime input value (local) for <input type="datetime-local">. */
+/** `<input type="datetime-local">` 用のローカル ISO 日時文字列を返す。 */
 export function toDatetimeLocalInput(iso: string): string {
   const d = new Date(iso);
   const yyyy = d.getFullYear();

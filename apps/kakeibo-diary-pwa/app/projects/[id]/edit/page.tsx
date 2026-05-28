@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { db } from "@/lib/db";
-import { ProjectEditor } from "@/components/forms/ProjectEditor";
+import { ProjectEditor } from "@/components/forms/project-editor";
 import type { Project } from "@/lib/domain/types";
 
 export default function EditProjectPage() {

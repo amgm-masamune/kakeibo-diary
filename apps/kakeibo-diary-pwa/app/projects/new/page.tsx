@@ -1,4 +1,4 @@
-import { ProjectEditor } from "@/components/forms/ProjectEditor";
+import { ProjectEditor } from "@/components/forms/project-editor";
 
 export default function NewProjectPage() {
   return <ProjectEditor />;

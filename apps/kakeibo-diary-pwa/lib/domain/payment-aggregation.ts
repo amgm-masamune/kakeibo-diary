@@ -10,7 +10,7 @@ function daysInclusive(fromIso: string, untilIso: string): number {
   return Math.floor((parseDateOnly(untilIso) - parseDateOnly(fromIso)) / MS_PER_DAY) + 1;
 }
 
-/** Returns the share of `payment` allocated to a single date `dateYmd` (YYYY-MM-DD). */
+/** 1日分（YYYY-MM-DD）に按分した `payment` の金額を返す。 */
 export function dailyShare(payment: Payment, dateYmd: string): number {
   const d = parseDateOnly(dateYmd);
   const from = parseDateOnly(payment.appliedFrom);
@@ -20,7 +20,7 @@ export function dailyShare(payment: Payment, dateYmd: string): number {
   return payment.amount / days;
 }
 
-/** Sum the share of multiple payments over an inclusive date range. */
+/** 複数の支払いを指定した日付範囲（両端含む）で按分合計する。 */
 export function totalInRange(payments: Payment[], fromYmd: string, untilYmd: string): number {
   const rangeFrom = parseDateOnly(fromYmd);
   const rangeUntil = parseDateOnly(untilYmd);
@@ -38,7 +38,7 @@ export function totalInRange(payments: Payment[], fromYmd: string, untilYmd: str
   return Math.round(total);
 }
 
-/** Sum of Payment.amount (raw, no proration). */
+/** Payment.amount の合計（按分なし、生の合計）。 */
 export function sumAmounts(payments: Payment[]): number {
   return payments.reduce((s, p) => s + p.amount, 0);
 }

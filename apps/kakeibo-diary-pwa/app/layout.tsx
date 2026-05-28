@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { Providers } from "@/components/Providers";
-import { BottomNav } from "@/components/nav/BottomNav";
-import { PWARegister } from "@/components/PWARegister";
-import { DbInit } from "@/components/DbInit";
+import { Providers } from "@/components/providers";
+import { PWARegister } from "@/components/pwa-register";
+import { DbInit } from "@/components/db-init";
+import { BottomNav } from "@/components/nav/bottom-nav";
 
 export const metadata: Metadata = {
   title: "Kakeibo Diary",
@@ -11,10 +11,15 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   applicationName: "Kakeibo Diary",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Kakeibo Diary" },
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+    apple: "/icon.svg",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#E07A5F",
+  themeColor: "#2E8FCB",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -28,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen pb-[88px]">
         <Providers>
           <DbInit />
-          <main className="max-w-md mx-auto">{children}</main>
+          <main className="max-w-[760px] mx-auto">{children}</main>
           <BottomNav />
           <PWARegister />
         </Providers>

@@ -1,8 +1,7 @@
 import type { Activity, Project, ProjectId } from "./types";
 
 /**
- * One row in the timeline. The composer iterates this list and renders
- * a component per kind.
+ * タイムラインの1行。このリストを順に処理して各 kind に対応するコンポーネントをレンダリングする。
  */
 export type TimelineNode =
   | { type: "projectHeader"; projectId: ProjectId; items: Activity[] }
@@ -10,23 +9,23 @@ export type TimelineNode =
   | { type: "gap"; fromIso: string; toIso: string };
 
 interface BuildOpts {
-  /** Whether to emit projectHeader nodes for blocks of adjacent same-project activities. */
+  /** 同一プロジェクトが連続するブロックに projectHeader ノードを出力するかどうか。 */
   showProjectHeader: boolean;
-  /** Activities to render (already filtered to the day). */
+  /** レンダリング対象のアクティビティ（当日分にフィルター済み）。 */
   activities: Activity[];
-  /** Min minutes between root activities to emit a gap node. */
+  /** ルートアクティビティ間にギャップノードを挿入する最小分数。 */
   gapMinMinutes?: number;
 }
 
 /**
- * Build a flat, depth-aware rendering plan for the timeline.
+ * タイムラインのフラットなレンダリングプランを構築する。
  *
- * - Roots are sorted by startedAt.
- * - Consecutive roots that share the *same* primary project produce one
- *   project header at the top of the block.
- * - A noticeable wall-clock gap between two roots is surfaced as a "gap" row
- *   so the user can spot dead time.
- * - Children are placed immediately after their parent with depth >= 1.
+ * - ルートは startedAt でソートされる。
+ * - 同じプライマリプロジェクトを共有する連続するルートは、ブロックの先頭に
+ *   1つのプロジェクトヘッダーを生成する。
+ * - ルート間に顕著な時間ギャップがある場合は "gap" 行として表示し、
+ *   記録が空白の時間をユーザーが把握できるようにする。
+ * - 子は depth >= 1 で親の直後に配置される。
  */
 export function buildTimelinePlan({
   activities,
@@ -49,7 +48,7 @@ export function buildTimelinePlan({
   }
   for (const arr of childrenByParent.values()) arr.sort((x, y) => x.orderIndex - y.orderIndex);
 
-  // Locate consecutive same-project blocks (only when primary project matches).
+  // 同一プロジェクトが連続するブロックを特定する（プライマリプロジェクトが一致する場合のみ）。
   type Block = { projectId: ProjectId; start: number; end: number };
   const blocks: Block[] = [];
   let i = 0;

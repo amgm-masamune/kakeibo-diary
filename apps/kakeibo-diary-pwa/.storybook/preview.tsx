@@ -1,4 +1,5 @@
-import type { Preview } from "@storybook/react";
+import React from "react";
+import type { Preview } from "@storybook/react-vite";
 import { Provider as JotaiProvider } from "jotai";
 import "../app/globals.css";
 import "./preview.css";
@@ -7,15 +8,15 @@ const preview: Preview = {
   parameters: {
     layout: "centered",
     backgrounds: {
-      default: "warm",
-      values: [
-        { name: "warm", value: "#F7F4EC" },
-        { name: "white", value: "#FFFFFF" },
-        { name: "dark", value: "#1F1A14" },
-      ],
+      options: {
+        warm: { name: "warm", value: "#F7F4EC" },
+        white: { name: "white", value: "#FFFFFF" },
+        dark: { name: "dark", value: "#1F1A14" }
+      }
     },
     controls: { expanded: true, matchers: { color: /(background|color)$/i, date: /Date$/i } },
   },
+
   decorators: [
     (Story) => (
       <JotaiProvider>
@@ -23,6 +24,12 @@ const preview: Preview = {
       </JotaiProvider>
     ),
   ],
+
+  initialGlobals: {
+    backgrounds: {
+      value: "warm"
+    }
+  }
 };
 
 export default preview;

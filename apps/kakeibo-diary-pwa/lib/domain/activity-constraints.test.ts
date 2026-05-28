@@ -195,6 +195,6 @@ describe("detectConflicts (編集UI用 注意表示)", () => {
   });
 });
 
-// Type checks
+// 型チェック
 const _t1: ConstraintResult = { updates: new Map(), errors: [] };
 void _t1;

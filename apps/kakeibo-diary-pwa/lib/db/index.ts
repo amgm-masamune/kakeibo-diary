@@ -42,7 +42,7 @@ export function db(): KakeiboDB {
   return _db;
 }
 
-/** For tests only: replace with a fresh DB. */
+/** テスト専用: 新しいDBに差し替える。 */
 export function __setDbForTests(next: KakeiboDB | null): void {
   _db = next;
 }

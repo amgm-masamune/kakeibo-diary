@@ -36,12 +36,16 @@
     "vite": "^8.0.12"
   },
   "pnpm": {
+    "onlyBuiltDependencies": [
+      "@playwright/test",
+      "esbuild"
+    ],
+    "ignoredBuiltDependencies": [
+      "core-js-pure"
+    ],
     "overrides": {
       "@types/react": "^19.2.14",
       "@types/react-dom": "^19.2.0"
-    },
-    "ignoredBuiltDependencies": [
-      "core-js-pure"
-    ]
+    }
   }
 }

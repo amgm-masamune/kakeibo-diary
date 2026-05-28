@@ -10,6 +10,9 @@ import type {
 } from "@/lib/domain/types";
 import type { ActivityDraft } from "@/lib/domain/tag-presets";
 
+/** Dexie は null インデックスをクエリできないため、ルートレベルの parentId として使うセンチネル値。 */
+const ROOT_PARENT_SENTINEL = "ROOT" as const;
+
 export async function listActivitiesInRange(fromIso: string, untilIso: string): Promise<Activity[]> {
   return db()
     .activities.where("startedAt")
@@ -21,7 +24,7 @@ export async function listAllActivities(): Promise<Activity[]> {
   return db().activities.orderBy("startedAt").toArray();
 }
 
-export async function getActivity(id: string): Promise<Activity | undefined> {
+export async function getActivity(id: ActivityId): Promise<Activity | undefined> {
   return db().activities.get(id);
 }
 
@@ -29,7 +32,7 @@ export async function listChildren(parentId: ActivityId): Promise<Activity[]> {
   return db().activities.where("parentId").equals(parentId).sortBy("orderIndex");
 }
 
-/** Returns the chain of ancestors: [parent, grandparent, ...]. */
+/** 祖先チェーン [親, 祖父母, ...] を返す。 */
 export async function loadAncestors(activity: Activity): Promise<Activity[]> {
   const out: Activity[] = [];
   let cur = activity.parentId;
@@ -42,17 +45,17 @@ export async function loadAncestors(activity: Activity): Promise<Activity[]> {
   return out;
 }
 
-/** Returns siblings under the same parent, sorted by orderIndex. */
+/** 同一親配下の兄弟アクティビティを orderIndex でソートして返す。 */
 export async function loadSiblings(activity: Activity): Promise<Activity[]> {
   if (activity.parentId === null) {
-    return db().activities.where("parentId").equals("ROOT").sortBy("orderIndex");
+    return db().activities.where("parentId").equals(ROOT_PARENT_SENTINEL).sortBy("orderIndex");
   }
   return db().activities.where("parentId").equals(activity.parentId).sortBy("orderIndex");
 }
 
 interface SaveInput {
   draft: ActivityDraft;
-  /** Optional: explicit order index. If undefined: append. */
+  /** オプション: 明示的な順序インデックス。未指定の場合は末尾に追加する。 */
   orderIndex?: number;
 }
 
@@ -65,16 +68,16 @@ export async function saveActivityDraft(input: SaveInput): Promise<ActivityId> {
   let orderIndex = input.orderIndex ?? 0;
 
   return db().transaction("rw", db().activities, async () => {
-    // Compute orderIndex if appending
+    // 末尾追加時の orderIndex を計算する
     if (input.orderIndex === undefined) {
       const lastSibling = await db()
         .activities.where("parentId")
-        .equals(draft.parentId ?? "ROOT")
+        .equals(draft.parentId ?? ROOT_PARENT_SENTINEL)
         .sortBy("orderIndex");
       orderIndex = (lastSibling.at(-1)?.orderIndex ?? -1) + 1;
     }
 
-    // Build current activity row
+    // アクティビティの行データを構築する
     const existing = isNew ? null : await db().activities.get(id);
     const activity: Activity = {
       id,
@@ -87,13 +90,13 @@ export async function saveActivityDraft(input: SaveInput): Promise<ActivityId> {
       parentId: draft.parentId,
       projectIds: [...draft.projectIds],
       tagIds: [...draft.tagIds],
-      payments: draft.payments.map((p) => ({ ...p })),
+      payments: draft.payments.map(({ _key: _, ...p }) => p),
       orderIndex: existing?.orderIndex ?? orderIndex,
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
     };
 
-    // Resolve time constraints
+    // 時刻制約を解決する
     const ancestors = await loadAncestors(activity);
     const siblings = await loadSiblings(activity);
     const otherSiblings = siblings.filter((s) => s.id !== id);
@@ -121,7 +124,7 @@ export async function saveActivityDraft(input: SaveInput): Promise<ActivityId> {
       await db().activities.update(aId, u);
     }
 
-    // Persist any pending children that the user kept (commit phase).
+    // ユーザーが保持した保留中の子アクティビティを永続化する（コミットフェーズ）。
     for (const child of Object.values(draft.pendingChildren)) {
       const childId = newActivityId();
       let childStart = draft.startedAt;
@@ -166,7 +169,6 @@ export async function completeActivity(id: ActivityId, endedAtIso: string): Prom
 export async function deleteActivity(id: ActivityId): Promise<void> {
   const children = await db().activities.where("parentId").equals(id).toArray();
   await db().transaction("rw", db().activities, async () => {
-    // detach children up to parent
     const a = await db().activities.get(id);
     const newParent = a?.parentId ?? null;
     for (const c of children) {
@@ -176,7 +178,7 @@ export async function deleteActivity(id: ActivityId): Promise<void> {
   });
 }
 
-/** Adjust a child's parent (used by tree manipulation). */
+/** 子アクティビティの親を変更する（ツリー操作に使用）。 */
 export async function reparent(activityId: ActivityId, newParentId: ActivityId | null): Promise<void> {
   await db().activities.update(activityId, { parentId: newParentId });
 }

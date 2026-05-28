@@ -3,131 +3,191 @@ import { useMemo } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { AppHeader } from "@/components/daily/AppHeader";
-import {
-  Calendar,
-  buildMonthCells,
-  buildWeekCells,
-  type DayCell,
-} from "@/components/daily/Calendar";
-import { DailySummary } from "@/components/daily/DailySummary";
-import { TimelineView } from "@/components/timeline/TimelineView";
-import { TimelineEvent } from "@/components/timeline/TimelineEvent";
-import { ActivityDrawer } from "@/components/drawer/ActivityDrawer";
-import { Fab } from "@/components/nav/Fab";
+import { MonthHero } from "@/components/daily/month-hero";
+import { WeekStrip } from "@/components/daily/week-strip";
+import { MonthCalendar } from "@/components/daily/month-calendar";
+import { DailySummary } from "@/components/daily/daily-summary";
+import { EmptyDay } from "@/components/daily/empty-day";
+import { Timeline } from "@/components/timeline/timeline";
+import { ActivityDrawer } from "@/components/drawer/activity-drawer";
+import { CreateSheet } from "@/components/drawer/create-sheet";
+import { Fab } from "@/components/nav/fab";
 import { useDailyDataset } from "@/state/useDaily";
-import {
-  calendarModeAtom,
-  drawerActivityAtom,
-  focusedDateAtom,
-} from "@/state/ui";
-import { durationShort, formatTime, minutesBetween, todayYmd } from "@/lib/formatters";
+
+import { calendarModeAtom, createSheetOpenAtom, drawerActivityAtom, focusedDateAtom } from "@/state/ui";
+import { todayYmd } from "@/lib/formatters";
 import { sumAmounts } from "@/lib/domain/payment-aggregation";
+import type { WeekDay } from "@/components/daily/week-strip";
+
+const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"] as const;
+
+function getWeekDates(focusedDate: string): string[] {
+  const d = new Date(focusedDate + "T00:00:00");
+  const sun = new Date(d);
+  sun.setDate(d.getDate() - d.getDay());
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(sun);
+    day.setDate(sun.getDate() + i);
+    return day.toISOString().slice(0, 10);
+  });
+}
 
 export default function DailyPage() {
   const [focusedDate, setFocusedDate] = useAtom(focusedDateAtom);
-  const [mode, setMode] = useAtom(calendarModeAtom);
+  const [calMode, setCalMode] = useAtom(calendarModeAtom);
   const setDrawer = useSetAtom(drawerActivityAtom);
+  const setCreateSheet = useSetAtom(createSheetOpenAtom);
 
-  const tags = useLiveQuery(() => db().tags.toArray(), []) ?? [];
-  const labels = useLiveQuery(() => db().paymentLabels.toArray(), []) ?? [];
-  const tagsById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
-  const labelsById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
-
+  const today = todayYmd();
   const data = useDailyDataset(focusedDate);
 
+  const year = Number(focusedDate.slice(0, 4));
+  const month = Number(focusedDate.slice(5, 7));
+
+  const allActivitiesRaw = useLiveQuery(() => db().activities.toArray(), []) ?? [];
+  const activityTypes = useLiveQuery(() => db().activityTypes.toArray(), []) ?? [];
+  const labels = useLiveQuery(() => db().paymentLabels.toArray(), []) ?? [];
+  const labelsById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+
+  // Project-color dots by date (for WeekStrip / MonthCalendar)
   const dotsByDate = useMemo(() => {
-    // Build a date -> [color] map from all activities + projects.
-    const m = new Map<string, Set<string>>();
-    for (const a of data.allActivities) {
+    const m = new Map<string, string[]>();
+    for (const a of allActivitiesRaw) {
       const ymd = a.startedAt.slice(0, 10);
-      if (!m.has(ymd)) m.set(ymd, new Set());
+      if (!m.has(ymd)) m.set(ymd, []);
       for (const pid of a.projectIds) {
         const p = data.projectsById.get(pid);
-        if (p) m.get(ymd)!.add(p.color);
+        if (p && !m.get(ymd)!.includes(p.color)) {
+          m.get(ymd)!.push(p.color);
+        }
       }
     }
     return m;
-  }, [data.allActivities, data.projectsById]);
+  }, [allActivitiesRaw, data.projectsById]);
 
-  const today = todayYmd();
-  const monthAnchor = focusedDate.slice(0, 7) + "-01";
-  const cells: DayCell[] = useMemo(() => {
-    const dots = (d: string) => [...(dotsByDate.get(d) ?? [])];
-    return mode === "month"
-      ? buildMonthCells(monthAnchor, today, dots)
-      : buildWeekCells(focusedDate, today, dots);
-  }, [mode, monthAnchor, today, focusedDate, dotsByDate]);
+  const weekDays = useMemo<WeekDay[]>(() => {
+    return getWeekDates(focusedDate).map((date) => ({
+      date,
+      day: Number(date.slice(-2)),
+      weekday: WEEKDAY_JP[new Date(date + "T00:00:00").getDay()],
+      dotColors: dotsByDate.get(date) ?? [],
+      isToday: date === today,
+    }));
+  }, [focusedDate, today, dotsByDate]);
 
-  const summaryStats = useMemo(() => {
-    const daily = data.daily;
-    const acts = data.allActivities;
-    const total = acts.reduce((s, a) => s + sumAmounts(a.payments), 0);
-    const rootCount = data.rootActivities.length;
-    const sleepMin = daily?.endedAt
-      ? minutesBetween(daily.startedAt, daily.endedAt)
-      : 0;
-    return {
-      activityCount: rootCount,
-      totalSpent: total,
-      sleepLabel: sleepMin > 0 ? durationShort(sleepMin) : "—",
-      wakeLabel: daily ? formatTime(daily.startedAt) : "--:--",
-      endLabel: daily?.endedAt ? formatTime(daily.endedAt) : "—",
-    };
-  }, [data]);
+  const dotCountByDay = useMemo(() => {
+    const counts: Record<number, number> = {};
+    const prefix = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+    for (const [date, colors] of dotsByDate) {
+      if (date.startsWith(prefix)) {
+        counts[Number(date.slice(-2))] = colors.length;
+      }
+    }
+    return counts;
+  }, [year, month, dotsByDate]);
 
-  const title = data.daily?.body
-    ? data.daily.body.split("\n")[0]
-    : "今日のページ";
+  const monthPrefix = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+
+  const monthActivityCount = useMemo(
+    () => allActivitiesRaw.filter((a) => a.startedAt.startsWith(monthPrefix)).length,
+    [allActivitiesRaw, monthPrefix],
+  );
+
+  const monthTotalSpent = useMemo(
+    () =>
+      allActivitiesRaw
+        .filter((a) => a.startedAt.startsWith(monthPrefix))
+        .reduce((s, a) => s + sumAmounts(a.payments), 0),
+    [allActivitiesRaw, monthPrefix],
+  );
+
+  const dailyTotalSpent = useMemo(
+    () => data.allActivities.reduce((s, a) => s + sumAmounts(a.payments), 0),
+    [data.allActivities],
+  );
+
+  function handleCreate(): void {
+    setCreateSheet(true);
+  }
 
   return (
     <div className="pb-24">
-      <AppHeader date={focusedDate} />
-      <Calendar
-        monthAnchor={monthAnchor}
-        mode={mode}
-        onModeChange={setMode}
-        cells={cells}
-        selectedDate={focusedDate}
-        onSelectDate={setFocusedDate}
-      />
-      {data.daily && (
-        <DailySummary
-          title={title}
-          note={data.daily.body && data.daily.body.includes("\n") ? data.daily.body.split("\n").slice(1).join("\n") : null}
-          wakeLabel={summaryStats.wakeLabel}
-          endLabel={summaryStats.endLabel}
-          activityCount={summaryStats.activityCount}
-          totalSpent={summaryStats.totalSpent}
-          sleepLabel={summaryStats.sleepLabel}
-          onClick={() => {/* TODO: open daily editor */}}
+      {/* ヘッダーカード — MonthHero + カレンダー + DailySummary */}
+      <div
+        style={{
+          margin: "18px 14px",
+          background: "rgba(255,255,255,0.96)",
+          borderRadius: 22,
+          boxShadow: "var(--shadow-card)",
+          border: "1px solid rgba(255,255,255,.7)",
+          overflow: "hidden",
+          backdropFilter: "blur(4px)",
+        }}
+      >
+        <MonthHero
+          year={year}
+          month={month}
+          activityCount={monthActivityCount}
+          totalSpent={monthTotalSpent}
+          isExpanded={calMode === "month"}
+          onToggle={() => setCalMode((m) => (m === "month" ? "week" : "month"))}
         />
-      )}
-      <div className="px-1 mt-4">
-        {data.daily && (
-          <div className="px-4">
-            <TimelineEvent kind="wake" label="起床" time={summaryStats.wakeLabel} />
-          </div>
+
+        {calMode === "month" ? (
+          <MonthCalendar
+            year={year}
+            month={month}
+            selectedDate={focusedDate}
+            today={today}
+            dotCountByDay={dotCountByDay}
+            onSelect={setFocusedDate}
+          />
+        ) : (
+          <WeekStrip
+            days={weekDays}
+            selectedDate={focusedDate}
+            onSelect={setFocusedDate}
+          />
         )}
-        <TimelineView
-          activities={data.allActivities}
-          activityTypesById={data.activityTypesById}
-          projectsById={data.projectsById}
-          paymentLabelsById={labelsById}
-          tagsById={tagsById}
-          onSelectActivity={(a) => setDrawer(a)}
-        />
-        {data.daily?.endedAt && (
-          <div className="px-4">
-            <TimelineEvent kind="sleep" label="就寝" time={summaryStats.endLabel} />
+
+        {data.daily && (
+          <div style={{ borderTop: "1px solid var(--border)" }}>
+            <DailySummary
+              daily={data.daily}
+              totalSpent={dailyTotalSpent}
+              activityCount={data.allActivities.length}
+            />
           </div>
         )}
       </div>
-      <Fab href="/activities/new" ariaLabel="アクティビティを追加" />
+
+      {/* タイムライン or エンプティステート */}
+      <div className="px-1 mt-2">
+        {data.allActivities.length > 0 ? (
+          <Timeline
+            activities={data.allActivities}
+            daily={data.daily}
+            dateKey={focusedDate}
+            activityTypesById={data.activityTypesById}
+            projectsById={data.projectsById}
+            paymentLabelsById={labelsById}
+            onSelectActivity={setDrawer}
+          />
+        ) : (
+          <EmptyDay date={focusedDate} onCreate={handleCreate} />
+        )}
+      </div>
+
+      <Fab hasData={data.allActivities.length > 0} />
+
+      <CreateSheet
+        projectsById={data.projectsById}
+        activityTypes={activityTypes}
+      />
+
       <ActivityDrawer
         activityTypesById={data.activityTypesById}
         projectsById={data.projectsById}
-        tagsById={tagsById}
         paymentLabelsById={labelsById}
       />
     </div>

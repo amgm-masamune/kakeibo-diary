@@ -3,22 +3,31 @@ import { atomWithStorage } from "jotai/utils";
 import type { Activity } from "@/lib/domain/types";
 import { todayYmd } from "@/lib/formatters";
 
-/** Calendar view mode at the top of the daily page. */
+/** デイリーページ上部のカレンダー表示モード。 */
 export type CalendarMode = "week" | "month";
 export const calendarModeAtom = atomWithStorage<CalendarMode>("ui.calendarMode", "week");
 
-/** Show project block headers in the timeline. */
+/** タイムラインにプロジェクトブロックヘッダーを表示するかどうか。 */
 export const showProjectHeaderAtom = atomWithStorage<boolean>("ui.showProjectHeader", true);
 
-/** Currently focused day in YYYY-MM-DD form. */
+/** 現在フォーカス中の日付（YYYY-MM-DD 形式）。 */
 export const focusedDateAtom = atom<string>(todayYmd());
 
-/** Which bottom-nav tab is highlighted. */
+/** ハイライト中のボトムナビタブ。 */
 export type NavTab = "daily" | "projects" | "tags" | "graph";
 export const activeNavAtom = atom<NavTab>("daily");
 
-/** The Activity currently shown inside the bottom drawer (null = closed). */
+/** ボトムドロワーに表示中のアクティビティ（null = 閉じている）。 */
 export const drawerActivityAtom = atom<Activity | null>(null);
 
-/** Whether the "complete activity" modal is open. */
+/** "アクティビティを完了" モーダルが開いているかどうか。 */
 export const completeModalOpenAtom = atom<boolean>(false);
+
+/** アクティビティ追加シートの開閉状態。 */
+export const createSheetOpenAtom = atom<boolean>(false);
+
+/** アクティビティ追加シートのデフォルトプロジェクトID。 */
+export const createSheetDefaultProjectIdAtom = atom<string>("");
+
+/** 「続けて記録」モードで開くかどうか。 */
+export const createSheetShowOngoingAtom = atom<boolean>(false);

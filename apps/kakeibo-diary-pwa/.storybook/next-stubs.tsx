@@ -1,5 +1,5 @@
-// Lightweight stand-ins for next/link and next/navigation so Storybook can
-// render components that import them without pulling in the full Next.js build.
+// next/link と next/navigation の軽量スタブ。Next.js 全体をビルドせずに
+// これらを import するコンポーネントを Storybook でレンダリングするために使用する。
 
 import * as React from "react";
 

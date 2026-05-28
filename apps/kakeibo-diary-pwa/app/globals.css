@@ -3,104 +3,188 @@
 @tailwind utilities;
 
 /* =========================================================
-   Design tokens — derived from the Claude Design prototype
-   in .docs/projects/9_ClaudeDesign版デザイン適用/ui-design.
+   Design tokens — Flat Design 2.0 · Sky Blue
+   .docs/projects/10_正しいClaudeDesign版デザイン適用/ui-design/tokens.css
    ========================================================= */
 :root {
-  /* Surfaces */
-  --bg: #F7F4EC;
-  --surface: #FFFFFF;
-  --surface-2: #FBF8F1;
+  /* ── Surfaces ─────────────────────────────────────────── */
+  --bg:               #EEF1F5;
+  --bg-deep:          #E7EBF1;
+  --surface:          #FFFFFF;
+  --surface-2:        #F3F6FA;
   --surface-elevated: #FFFFFF;
-  --divider: #E8E1D2;
-  --border: #E8E1D2;
+  --surface-sunken:   #EEF2F6;
+  --surface-tint:     #F3F6FA;
+  --divider:          #E3E7EE;
+  --border:           #E3E7EE;
+  --border-strong:    #CFD5DF;
 
-  /* Ink scale (text) */
-  --ink-1: #1F1A14;
-  --ink-2: #4B423A;
-  --ink-3: #7A6F62;
-  --ink-4: #A89D8E;
-  --ink-5: #C9C0B0;
-  --text-primary: var(--ink-1);
-  --text-secondary: var(--ink-3);
-  --text-tertiary: var(--ink-4);
+  /* ── Text / Ink scale ────────────────────────────────── */
+  --text-primary:   #1B1B1B;
+  --text-secondary: #67675F;
+  --text-tertiary:  #A8A89F;
+  --text-on-accent: #FFFFFF;
 
-  /* Project / accent colors */
-  --proj-kamakura: #E07A5F;
-  --proj-life:     #4FA08A;
-  --proj-home:     #8B7DBE;
-  --proj-lecture:  #5681C2;
-  --accent-500: var(--proj-kamakura);
-  --accent-600: #C56849;
+  /* Backward-compat ink scale (used by existing Tailwind classes) */
+  --ink-1: #1B1B1B;
+  --ink-2: #4A4A44;
+  --ink-3: #67675F;
+  --ink-4: #A8A89F;
+  --ink-5: #C8C8C0;
 
-  /* Activity kind colors */
-  --kind-meal:        #E0A12F;
-  --kind-meal-soft:   #FBEFD6;
-  --kind-move:        #5681C2;
-  --kind-move-soft:   #E1EAF6;
-  --kind-pay:         #B07AB2;
-  --kind-pay-soft:    #F1E5F2;
-  --kind-sight:       #E07A5F;
-  --kind-sight-soft:  #FBE5DC;
-  --kind-routine:     #4FA08A;
-  --kind-routine-soft:#DCEDE6;
-  --kind-task:        #C26B6B;
-  --kind-task-soft:   #F4DCDC;
-  --kind-onsen:       #2EA0A8;
-  --kind-onsen-soft:  #D2ECEF;
-  --kind-sleep:       #5A5A86;
-  --kind-sleep-soft:  #E0E0EC;
-  --kind-rest:        #8B8071;
-  --kind-rest-soft:   #EBE6DB;
+  /* ── Brand — Sky Blue ────────────────────────────────── */
+  --accent-50:  #EEF7FD;
+  --accent-100: #D6ECF9;
+  --accent-200: #AEDAF3;
+  --accent-300: #7CC2EA;
+  --accent-400: #4FA8DC;
+  --accent-500: #2E8FCB;
+  --accent-600: #1F75AE;
+  --accent-700: #185D8C;
+  --accent-800: #134867;
+  --accent-900: #0E3349;
 
-  /* Importance backgrounds */
-  --imp-high:   #FCEDE6;
-  --imp-medium: #FFFFFF;
-  --imp-low:    #F4F0E5;
+  /* ── Status ──────────────────────────────────────────── */
+  --status-success: #5CB85C;
+  --status-warning: #F0AD4E;
+  --status-danger:  #D9534F;
 
-  /* Typography */
-  --font-en: "Inter", "Helvetica Neue", "Arial", sans-serif;
-  --font-jp: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
-  --font-mono: "JetBrains Mono", "Menlo", monospace;
+  /* ── Importance row backgrounds ──────────────────────── */
+  --imp-high-bg:   #FBE9E5;
+  --imp-medium-bg: #FFFFFF;
+  --imp-low-bg:    #F1F3F7;
+  /* Backward-compat aliases */
+  --imp-high:   var(--imp-high-bg);
+  --imp-medium: var(--imp-medium-bg);
+  --imp-low:    var(--imp-low-bg);
+
+  /* ── Radius ──────────────────────────────────────────── */
+  --radius-sm:   8px;
+  --radius-md:   14px;
+  --radius-lg:   20px;
+  --radius-pill: 999px;
+
+  /* ── Shadow ──────────────────────────────────────────── */
+  --shadow-sm:     0 1px 2px rgba(50,80,120,.04), 0 1px 3px rgba(50,80,120,.06);
+  --shadow-md:     0 4px 12px rgba(50,80,120,.06), 0 2px 4px rgba(50,80,120,.05);
+  --shadow-lg:     0 12px 32px rgba(50,80,120,.10), 0 4px 8px rgba(50,80,120,.08);
+  --shadow-card:   0 18px 50px rgba(48,80,128,.10), 0 4px 14px rgba(48,80,128,.06);
+  --shadow-accent: 0 6px 20px rgba(46,143,203,0.32);
+
+  /* ── Motion ──────────────────────────────────────────── */
+  --ease-out:      cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-slow: 340ms;
+
+  /* ── Fonts ───────────────────────────────────────────── */
+  --font-body:    "Noto Sans JP", system-ui, sans-serif;
+  --font-jp:      "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-en:      "Inter", "Helvetica Neue", "Arial", sans-serif;
+  --font-mono:    "JetBrains Mono", "Menlo", monospace;
   --font-display: "Zen Old Mincho", "Noto Serif JP", serif;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(60,52,40,.06), 0 1px 3px rgba(60,52,40,.05);
-  --shadow-md: 0 4px 14px rgba(60,52,40,.08), 0 2px 4px rgba(60,52,40,.06);
-  --shadow-lg: 0 18px 40px rgba(60,52,40,.14), 0 6px 12px rgba(60,52,40,.08);
-
-  /* Layout */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
+  /* ── Layout ──────────────────────────────────────────── */
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* ── Project color tokens ────────────────────────────── */
+  --proj-life: #6BAF92; --proj-life-soft: #D6EBDF; --proj-life-text: #2F6B52;
+  --proj-kam:  #2E8FCB; --proj-kam-soft:  #D6ECF9; --proj-kam-text:  #185D8C;
+  --proj-home: #A67B5B; --proj-home-soft: #EFE2D6; --proj-home-text: #5C3A1E;
+  --proj-univ: #3D4A8C; --proj-univ-soft: #DCE0F0; --proj-univ-text: #202A5E;
+  --proj-sd:   #A285D8; --proj-sd-soft:   #EAE0FA; --proj-sd-text:   #553C9A;
+
+  /* Backward-compat project aliases */
+  --proj-kamakura: var(--proj-kam);
+  --proj-lecture:  var(--proj-univ);
+
+  /* ── Kind color tokens ───────────────────────────────── */
+  --kind-default:     #8A8E96; --kind-default-soft:    #E8E8E0; --kind-default-text:   #4F535A;
+  --kind-routine:     #B0A37C; --kind-routine-soft:    #ECE6D2; --kind-routine-text:   #5E5226;
+  --kind-breakfast:   #F2A85B; --kind-breakfast-soft:  #FDE6CE; --kind-breakfast-text: #8A4E0B;
+  --kind-lunch:       #E0883D; --kind-lunch-soft:      #FADCC0; --kind-lunch-text:     #803E07;
+  --kind-dinner:      #C76B3A; --kind-dinner-soft:     #F4D2BD; --kind-dinner-text:    #6B2A0E;
+  --kind-eatout:      #D67B49; --kind-eatout-soft:     #F7D8C1; --kind-eatout-text:    #7A350C;
+  --kind-cook:        #E5A04A; --kind-cook-soft:       #F9DFBD; --kind-cook-text:      #84500F;
+  --kind-transit:     #4F77C7; --kind-transit-soft:    #D8E1F4; --kind-transit-text:   #1F3D7C;
+  --kind-shopping:    #E07AA8; --kind-shopping-soft:   #FAE0EC; --kind-shopping-text:  #992D62;
+  --kind-sightsee:    #4FA974; --kind-sightsee-soft:   #DCEFE0; --kind-sightsee-text:  #1F6B3C;
+  --kind-study:       #8C75C7; --kind-study-soft:      #E4DCF3; --kind-study-text:     #4A3884;
+  --kind-bath:        #4FB0C2; --kind-bath-soft:       #D6EDF1; --kind-bath-text:      #1F6F7C;
+  --kind-walk:        #7BAA5A; --kind-walk-soft:       #E0EBD0; --kind-walk-text:      #3F6B22;
+  --kind-rest:        #9097A0; --kind-rest-soft:       #E3E5E9; --kind-rest-text:      #45495A;
+  --kind-lodging:     #A67B5B; --kind-lodging-soft:    #EFE2D6; --kind-lodging-text:   #5C3A1E;
+  --kind-pay:         #D5A027; --kind-pay-soft:        #F5E5B8; --kind-pay-text:       #6E4E07;
+  --kind-event-wake:  #F0AD4E; --kind-event-wake-soft: #FBE6C7;
+  --kind-event-sleep: #5B6BB4; --kind-event-sleep-soft:#D9DEF0;
+
+  /* Backward-compat kind aliases */
+  --kind-meal:       var(--kind-lunch);
+  --kind-meal-soft:  var(--kind-lunch-soft);
+  --kind-move:       var(--kind-transit);
+  --kind-move-soft:  var(--kind-transit-soft);
+  --kind-sight:      var(--kind-sightsee);
+  --kind-sight-soft: var(--kind-sightsee-soft);
+  --kind-task:       var(--kind-study);
+  --kind-task-soft:  var(--kind-study-soft);
+  --kind-onsen:      var(--kind-bath);
+  --kind-onsen-soft: var(--kind-bath-soft);
+  --kind-sleep:      var(--kind-event-sleep);
+  --kind-sleep-soft: var(--kind-event-sleep-soft);
+}
+
+/* ── Reset & base ─────────────────────────────────────────── */
+* { box-sizing: border-box; }
+*:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 html, body {
-  background: var(--bg);
-  color: var(--ink-1);
+  margin: 0; padding: 0;
   font-family: var(--font-jp);
+  font-feature-settings: "palt" 1, "kern" 1;
+  color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "palt";
+  background:
+    radial-gradient(1100px 600px at 50% -10%, #DDE6F2 0%, transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  letter-spacing: 0.005em;
 }
 
-* { box-sizing: border-box; }
-button { cursor: pointer; background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+button {
+  font-family: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+}
 
-.font-en  { font-family: var(--font-en); font-feature-settings: "tnum"; }
-.font-mono-num { font-family: var(--font-mono); font-feature-settings: "tnum"; }
-
+/* ── Scrollbar ────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 999px; }
 
-/* Sticky page headers reused in editor / settings pages */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* ── Layout helpers ───────────────────────────────────────── */
 .glass-header {
-  background: rgba(247, 244, 236, 0.82);
+  background: rgba(238,241,245,0.88);
   backdrop-filter: blur(16px) saturate(180%);
   -webkit-backdrop-filter: blur(16px) saturate(180%);
-  border-bottom: 1px solid var(--divider);
+  border-bottom: 1px solid rgba(0,0,0,.06);
 }
+
+/* ── Animations ───────────────────────────────────────────── */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+.fadeUp { animation: fadeUp var(--duration-slow) var(--ease-out) both; }
 
 @keyframes slide-up {
   from { transform: translateY(100%); }
@@ -115,5 +199,11 @@ button { cursor: pointer; background: none; border: 0; padding: 0; color: inheri
 .animate-fade-in { animation: fade-in 160ms ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-slide-up, .animate-fade-in { animation: none; }
+  .animate-slide-up, .animate-fade-in, .fadeUp { animation: none; }
+}
+
+/* ── Storybook phone frame ────────────────────────────────── */
+.sb-phone {
+  max-width: 390px;
+  margin: 0 auto;
 }

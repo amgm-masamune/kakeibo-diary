@@ -1,7 +1,9 @@
 # 家計簿日記
 
 構造化された日記と家計簿を一元管理するアプリ。
-複数のプロトタイプを1つのリポジトリで管理するモノレポです。
+モノレポで複数のプロトタイプ（proto1〜proto6）と、現行のメインアプリ **kakeibo-diary-pwa** が共存している。
+
+メインアプリは `apps/kakeibo-diary-pwa/` 。その他のプロトタイプは参考・実験用。
 
 ## 構成
 
@@ -25,6 +27,10 @@ kakeibo-diary/
 
 ```bash
 pnpm install
-pnpm dev:pwa            # PWA アルファ版 (Next.js, http://localhost:3010)
+pnpm dev:pwa            # PWA アルファ版 (Next.js, localhost:3010)
 pnpm dev:proto1         # プロトタイプ1
+pnpm --filter @kakeibo/kakeibo-diary-pwa storybook # Storybook (localhost:6010)
+pnpm --filter @kakeibo/kakeibo-diary-pwa test
+pnpm --filter @kakeibo/kakeibo-diary-pwa test:watch
+pnpm --filter @kakeibo/kakeibo-diary-pwa test:e2e
 ```

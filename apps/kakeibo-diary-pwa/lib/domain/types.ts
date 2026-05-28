@@ -14,11 +14,11 @@ export type Importance = "low" | "medium" | "high";
 export interface Payment {
   amount: number;
   labelId: PaymentLabelId | null;
-  /** ISO date string YYYY-MM-DD */
+  /** ISO 日付文字列 YYYY-MM-DD */
   paidAt: string;
-  /** ISO date string YYYY-MM-DD */
+  /** ISO 日付文字列 YYYY-MM-DD */
   appliedFrom: string;
-  /** ISO date string YYYY-MM-DD */
+  /** ISO 日付文字列 YYYY-MM-DD */
   appliedUntil: string;
 }
 
@@ -27,9 +27,9 @@ export interface Activity {
   id: ActivityId;
   title: string;
   body: string | null;
-  /** ISO datetime string */
+  /** ISO 日時文字列 */
   startedAt: string;
-  /** ISO datetime string; null when in-progress */
+  /** ISO 日時文字列。進行中の場合は null */
   endedAt: string | null;
   typeId: ActivityTypeId | null;
   importance: Importance;
@@ -37,7 +37,7 @@ export interface Activity {
   projectIds: ProjectId[];
   tagIds: TagId[];
   payments: Payment[];
-  /** Order index for siblings under the same parent (smaller = earlier). */
+  /** 同一親配下の兄弟要素の順序インデックス（小さいほど先）。 */
   orderIndex: number;
   createdAt: string;
   updatedAt: string;
@@ -90,7 +90,7 @@ export interface PaymentLabel {
 // ====== DailySeparator ======
 export interface DailySeparator {
   id: DailySeparatorId;
-  /** ISO datetime string */
+  /** ISO 日時文字列 */
   at: string;
   note: string | null;
 }
@@ -100,7 +100,7 @@ export type BoundaryKind = "wake" | "separator";
 
 export interface BoundaryRef {
   kind: BoundaryKind;
-  /** Sleep Activity id when kind=wake; DailySeparator id when kind=separator */
+  /** kind=wake のとき Sleep アクティビティ ID、kind=separator のとき DailySeparator ID */
   refId: ActivityId | DailySeparatorId;
 }
 
@@ -141,6 +141,6 @@ export interface ResolvedDaily extends Daily {
   endedAt: string | null;
   startKind: BoundaryKind;
   endKind: BoundaryKind | null;
-  /** YYYY-MM-DD */
+  /** 日付文字列 YYYY-MM-DD */
   date: string;
 }

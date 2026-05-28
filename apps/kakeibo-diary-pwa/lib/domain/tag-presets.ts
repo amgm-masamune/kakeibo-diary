@@ -10,16 +10,19 @@ import type {
   TagId,
 } from "./types";
 
+/** React レンダリング用の安定したクライアントサイドキーを持つ支払い。永続化しない。 */
+export type PaymentDraft = Payment & { readonly _key: string };
+
 export interface PendingFieldSet {
   typeIdFromTagId?: TagId;
   importanceFromTagId?: TagId;
   projectIdsFromTagIds: Map<ProjectId, Set<TagId>>;
   tagIdsFromTagIds: Map<TagId, Set<TagId>>;
-  /** Map<temporary-child-id, set of source tagIds> */
+  /** Map<一時子アクティビティID, ソースとなるタグIDセット> */
   pendingChildren: Map<string, Set<TagId>>;
 }
 
-/** In-memory editing state for an Activity, including pending values from tag presets. */
+/** アクティビティのメモリ内編集状態。タグプリセットによる保留値を含む。 */
 export interface ActivityDraft {
   id: ActivityId | null;
   title: string;
@@ -31,9 +34,9 @@ export interface ActivityDraft {
   parentId: ActivityId | null;
   projectIds: ProjectId[];
   tagIds: TagId[];
-  payments: Payment[];
+  payments: PaymentDraft[];
   pendingFields: PendingFieldSet;
-  /** Pending child activities (tentatively generated). Keyed by temporary id. */
+  /** 保留中の子アクティビティ（仮生成）。一時IDをキーとする。 */
   pendingChildren: Record<string, PendingChildDraft>;
 }
 
@@ -78,7 +81,7 @@ export interface ApplyResult {
   draft: ActivityDraft;
 }
 
-/** Apply a tag's preset to the draft (recursively, with cycle protection). */
+/** タグのプリセットをドラフトに適用する（再帰的・循環保護付き）。 */
 export function applyTagPreset(
   draft: ActivityDraft,
   tag: Tag,
@@ -100,10 +103,9 @@ function applyRec(
   if (visited.has(tag.id)) return;
   visited.add(tag.id);
 
-  // Self tag is added to tagIds
   if (!draft.tagIds.includes(tag.id)) {
     draft.tagIds.push(tag.id);
-    // If not the entry tag, it was added via preset → pending
+    // 起点タグ以外はプリセット経由で追加されたため → 保留状態にする
     if (tag.id !== sourceTagId) {
       const set = draft.pendingFields.tagIdsFromTagIds.get(tag.id) ?? new Set();
       set.add(sourceTagId);
@@ -111,19 +113,17 @@ function applyRec(
     }
   }
 
-  // typeId — single value, only when empty
   if (tag.presetTypeId && draft.typeId === null) {
     draft.typeId = tag.presetTypeId;
     draft.pendingFields.typeIdFromTagId = sourceTagId;
   }
 
-  // importance — single value, only when default (medium) AND not explicitly user-changed
+  // importance はデフォルト（medium）かつユーザー未変更の場合のみ上書きする
   if (tag.presetImportance && draft.importance === "medium" && !draft.pendingFields.importanceFromTagId) {
     draft.importance = tag.presetImportance;
     draft.pendingFields.importanceFromTagId = sourceTagId;
   }
 
-  // projectIds — additive
   for (const pid of tag.presetProjectIds) {
     if (!draft.projectIds.includes(pid)) {
       draft.projectIds.push(pid);
@@ -133,7 +133,6 @@ function applyRec(
     }
   }
 
-  // ChildTemplate — generate pending children
   for (const tmpl of tag.presetChildTemplates) {
     const tempId = `pending-${Math.random().toString(36).slice(2, 10)}`;
     draft.pendingChildren[tempId] = childFromTemplate(tempId, tmpl);
@@ -142,7 +141,6 @@ function applyRec(
     draft.pendingFields.pendingChildren.set(tempId, set);
   }
 
-  // Recurse into presetTagIds
   for (const subId of tag.presetTagIds) {
     const sub = tagsById.get(subId);
     if (sub) applyRec(draft, sub, tagsById, visited, sourceTagId);
@@ -162,7 +160,7 @@ function childFromTemplate(tempId: string, t: ChildTemplate): PendingChildDraft 
   };
 }
 
-/** Remove a tag's preset effects (pending values are dropped; committed values stay). */
+/** タグのプリセット効果を取り消す（保留値は削除、コミット済み値は保持）。 */
 export function removeTagPreset(
   draft: ActivityDraft,
   tag: Tag,
@@ -170,20 +168,20 @@ export function removeTagPreset(
 ): ApplyResult {
   const next = cloneDraft(draft);
 
-  // Remove tag itself
+  // タグ自体を削除
   next.tagIds = next.tagIds.filter((id) => id !== tag.id);
 
-  // typeId
+  // typeId を削除
   if (next.pendingFields.typeIdFromTagId === tag.id) {
     next.typeId = null;
     next.pendingFields.typeIdFromTagId = undefined;
   }
-  // importance
+  // importance を削除
   if (next.pendingFields.importanceFromTagId === tag.id) {
     next.importance = "medium";
     next.pendingFields.importanceFromTagId = undefined;
   }
-  // projectIds — drop those whose source set becomes empty
+  // projectIds — ソースセットが空になったものを削除
   for (const [pid, set] of next.pendingFields.projectIdsFromTagIds) {
     set.delete(tag.id);
     if (set.size === 0) {
@@ -191,7 +189,7 @@ export function removeTagPreset(
       next.pendingFields.projectIdsFromTagIds.delete(pid);
     }
   }
-  // pending tagIds (added via presetTagIds)
+  // presetTagIds 経由で追加された保留タグを削除
   for (const [tagId, set] of next.pendingFields.tagIdsFromTagIds) {
     set.delete(tag.id);
     if (set.size === 0) {
@@ -199,7 +197,7 @@ export function removeTagPreset(
       next.pendingFields.tagIdsFromTagIds.delete(tagId);
     }
   }
-  // pendingChildren
+  // 保留中の子アクティビティを削除
   for (const [tempId, set] of next.pendingFields.pendingChildren) {
     set.delete(tag.id);
     if (set.size === 0) {
@@ -211,14 +209,14 @@ export function removeTagPreset(
   return { draft: next };
 }
 
-/** Commit all pending values (called on save). */
+/** すべての保留値を確定する（保存時に呼び出す）。 */
 export function commitPending(draft: ActivityDraft): ActivityDraft {
   const next = cloneDraft(draft);
   next.pendingFields = makeEmptyPending();
   return next;
 }
 
-/** Mark a single field as user-edited (clears its pending mark). */
+/** 単一フィールドをユーザー編集済みとしてマークし、保留フラグをクリアする。 */
 export function markUserEdited<K extends keyof Pick<ActivityDraft, "typeId" | "importance">>(
   draft: ActivityDraft,
   field: K,
@@ -254,7 +252,7 @@ function cloneDraft(d: ActivityDraft): ActivityDraft {
   };
 }
 
-/** Convert an existing Activity to a draft (for editing). */
+/** 既存のアクティビティをドラフトに変換する（編集用）。 */
 export function draftFromActivity(a: Activity): ActivityDraft {
   return {
     id: a.id,
@@ -267,7 +265,7 @@ export function draftFromActivity(a: Activity): ActivityDraft {
     parentId: a.parentId,
     projectIds: [...a.projectIds],
     tagIds: [...a.tagIds],
-    payments: a.payments.map((p) => ({ ...p })),
+    payments: a.payments.map((p) => ({ ...p, _key: crypto.randomUUID() })),
     pendingFields: makeEmptyPending(),
     pendingChildren: {},
   };

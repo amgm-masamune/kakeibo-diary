@@ -12,24 +12,24 @@ export interface ConstraintError {
 }
 
 export interface ConstraintResult {
-  /** Map<ActivityId, TimeUpdate> — partial time updates per activity (including the target). */
+  /** Map<ActivityId, TimeUpdate> — 各アクティビティ（ターゲット含む）への部分的な時刻更新。 */
   updates: Map<string, TimeUpdate>;
   errors: ConstraintError[];
 }
 
 export interface ResolveInput {
   target: Activity;
-  /** Sibling activities under the same parent, sorted by orderIndex ascending. */
+  /** 同一親配下の兄弟アクティビティ（orderIndex 昇順）。 */
   siblings: Activity[];
-  /** Ancestor chain: ancestors[0] = direct parent, ancestors[1] = grandparent, ... */
+  /** 祖先チェーン: ancestors[0] = 直接の親、ancestors[1] = 祖父母、... */
   ancestors: Activity[];
 }
 
 /**
- * Resolves §4.1 (parent enclosure) and §4.2 (sibling collision) for one targeted edit.
+ * 1つの編集に対して §4.1（親包含）と §4.2（兄弟衝突）を解決する。
  *
- * Returns the set of time updates required for `target`, its ancestors, and previous siblings.
- * Caller is responsible for persisting them in a single transaction.
+ * `target`、その祖先、直前の兄弟に必要な時刻更新セットを返す。
+ * 呼び出し元は1トランザクションでこれらを永続化する責任を持つ。
  */
 export function resolveTimeConstraints(input: ResolveInput): ConstraintResult {
   const { target, siblings, ancestors } = input;

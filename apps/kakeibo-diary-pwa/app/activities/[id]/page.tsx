@@ -11,6 +11,7 @@ import {
 import { listActivityTypes, listProjects, listPaymentLabels } from "@/lib/db/masters";
 import type {
   Activity,
+  ActivityId,
   ActivityType,
   PaymentLabel,
   Project,
@@ -28,7 +29,7 @@ export default function ActivityDetailPage() {
   const [labels, setLabels] = useState<PaymentLabel[]>([]);
 
   async function reload() {
-    const a = await getActivity(params.id);
+    const a = await getActivity(params.id as ActivityId);
     setActivity(a ?? null);
     if (a) {
       setChildren(await listChildren(a.id));

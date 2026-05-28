@@ -3,14 +3,19 @@ name: code-quality
 description: コードを生成・編集する際に適用するコーディング規約とベストプラクティス。implement, generate, create, edit, write code, refactor, add feature, fix bug のいずれかを行う場合に必ず参照する。
 ---
 
-このプロジェクト（kakeibo-diary）のコード生成・編集時に適用するガイドライン。
-スタック: Next.js 15 / React 19 / TypeScript strict / Vitest / Playwright / Jotai / Dexie / Tailwind CSS / pnpm + Turborepo
+コード生成・編集時に適用するガイドライン。
+サブエージェントに指示をする際に **このガイドラインを参照する**よう明示的に指示すること。
 
 ---
 
 ## 1. 設計原則
 
-### 単一責任・レイヤー分離
+### 単一責任
+
+1つの単位はその変更理由を1つだけ持つようにする。
+また、コードの見通しを良くするために、関数を責任毎に分割し、親関数はオーケストレーションに専念するようにする。1関数の長さは30行まで（長くても100行）とする。
+
+### レイヤー分離
 
 ファイルを **4層** に分ける。各層は下位層にしか依存しない。
 
@@ -190,7 +195,7 @@ feature/
 
 ## 7. Docコメント
 
-**export される関数・クラス・型**（公開 API）に JSDoc コメントを付ける。「何をするか」だけで良い。
+export される関数・クラス・型（公開 API）には必ず日本語の JSDoc コメントを付ける。「何をするか」だけでも良い。
 
 ```typescript
 /**
@@ -249,3 +254,10 @@ export function formatDailyTotal(expenses: Expense[]): string { ... }
 - `dangerouslySetInnerHTML` 禁止（XSS）。
 - 環境変数のシークレットをクライアントバンドルに含めない（`NEXT_PUBLIC_` 禁止）。
 - SQL / クエリインジェクションを防ぐため、ユーザー入力を直接クエリに結合しない。
+
+---
+
+## その他
+
+- コードを修正する際、必ず原因を調査し、根本となる原因を修正すること。**その場限りの修正をしない**。
+- イレギュラーな実装をした場合、その理由を README.md に記載すること。

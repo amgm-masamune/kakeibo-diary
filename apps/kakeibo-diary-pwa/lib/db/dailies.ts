@@ -12,7 +12,7 @@ import type {
 async function loadSleepActivities(): Promise<Activity[]> {
   const sleepTypes = await db().activityTypes.where("isSleep").equals(1 as never).toArray();
   if (sleepTypes.length === 0) {
-    // fallback: filter from all (boolean indices vary by browser)
+    // フォールバック: 全件からフィルタリング（ブール型インデックスはブラウザによって異なる）
     const all = await db().activityTypes.toArray();
     const sleepIds = new Set(all.filter((t) => t.isSleep).map((t) => t.id));
     return db()
@@ -39,8 +39,8 @@ export async function listResolvedDailies(): Promise<ResolvedDaily[]> {
 }
 
 /**
- * Ensure that a Sleep activity (with confirmed endedAt) yields a Daily.
- * Idempotent — if a Daily with the same wake-up Sleep already exists, do nothing.
+ * 確定済み endedAt を持つ睡眠アクティビティに対応するデイリーを作成する。
+ * 冪等 — 同一の起床睡眠に対するデイリーが既に存在する場合は何もしない。
  */
 export async function ensureDailyForWake(sleepActivity: Activity): Promise<DailyId | null> {
   if (sleepActivity.endedAt === null) return null;
@@ -62,7 +62,7 @@ export async function ensureDailyForWake(sleepActivity: Activity): Promise<Daily
 
   await db().dailies.add(daily);
 
-  // Link previous Daily's endBoundary to this Sleep
+  // 前のデイリーの endBoundary をこの睡眠に紐付ける
   const prev = await db()
     .dailies.filter((d) => d.endBoundary === null && d.id !== daily.id)
     .first();
@@ -84,19 +84,19 @@ export async function addSeparator(atIso: string, note: string | null): Promise<
   };
   await db().dailySeparators.add(sep);
 
-  // Find the active Daily that contains this instant; split into two Dailies.
+  // この時刻を含むアクティブなデイリーを見つけ、2つに分割する。
   const dailies = await listResolvedDailies();
   const target = dailies.find(
     (d) => d.startedAt <= atIso && (d.endedAt === null || atIso < d.endedAt),
   );
   const now = new Date().toISOString();
   if (target) {
-    // Close target with this separator
+    // セパレーターでターゲットを閉じる
     await db().dailies.update(target.id, {
       endBoundary: { kind: "separator", refId: sep.id },
       updatedAt: now,
     });
-    // Create new Daily starting at the separator
+    // セパレーター起点の新しいデイリーを作成する
     const next: Daily = {
       id: newDailyId(),
       body: null,

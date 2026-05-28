@@ -5,29 +5,30 @@ import { db } from "@/lib/db";
 import { listResolvedDailies } from "@/lib/db/dailies";
 import type {
   Activity,
+  ActivityId,
   ActivityType,
   Project,
   ResolvedDaily,
 } from "@/lib/domain/types";
 
 export interface DailyDataset {
-  /** Resolved daily currently in focus (or undefined when nothing recorded yet). */
+  /** 現在フォーカス中の解決済みデイリー（未記録の場合は undefined）。 */
   daily: ResolvedDaily | undefined;
-  /** All Dailies (for the calendar dot density / day picker). */
+  /** すべてのデイリー（カレンダーのドット表示・日付ピッカー用）。 */
   allDailies: ResolvedDaily[];
-  /** Root-level activities falling inside `daily`. */
+  /** `daily` 内に含まれるルートレベルのアクティビティ。 */
   rootActivities: Activity[];
-  /** child -> parent mapping for the activities inside `daily`. */
-  childrenByParent: Map<string, Activity[]>;
-  /** All activities inside `daily` (root + children). */
+  /** `daily` 内のアクティビティの 子 → 親 マッピング。 */
+  childrenByParent: Map<ActivityId, Activity[]>;
+  /** `daily` 内のすべてのアクティビティ（ルート + 子）。 */
   allActivities: Activity[];
   activityTypesById: Map<string, ActivityType>;
   projectsById: Map<string, Project>;
 }
 
 /**
- * Hook that returns everything the Daily view needs. It is the single
- * read-side entrypoint for the timeline; mutations stay in lib/db.
+ * Daily ビューが必要とするすべてのデータを返すフック。
+ * タイムラインの唯一の読み取りエントリポイント。書き込みは lib/db に集約する。
  */
 export function useDailyDataset(focusedDate: string): DailyDataset {
   const dailies = useLiveQuery(() => listResolvedDailies(), []) ?? [];
@@ -44,10 +45,13 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
   );
 
   const inDaily = useMemo(() => {
-    if (!daily) return allActivities;
+    if (!daily) {
+      // Daily レコードが存在しない場合は focusedDate 当日のアクティビティのみ返す
+      return allActivities.filter((a) => a.startedAt.startsWith(focusedDate));
+    }
     const end = daily.endedAt ?? new Date().toISOString();
     return allActivities.filter((a) => a.startedAt >= daily.startedAt && a.startedAt < end);
-  }, [allActivities, daily]);
+  }, [allActivities, daily, focusedDate]);
 
   const rootActivities = useMemo(() => {
     const ids = new Set(inDaily.map((a) => a.id));
@@ -57,7 +61,7 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
   }, [inDaily]);
 
   const childrenByParent = useMemo(() => {
-    const m = new Map<string, Activity[]>();
+    const m = new Map<ActivityId, Activity[]>();
     for (const a of inDaily) {
       if (a.parentId !== null) {
         const arr = m.get(a.parentId) ?? [];
