@@ -10,7 +10,8 @@
 ```
 kakeibo-diary/
 ├── apps/
-│   ├── proto1/        # プロトタイプ1
+│   ├── kakeibo-diary-pwa/  # 現行メインアプリ
+│   ├── proto1/        # プロトタイプ1（ノイズとなるため削除済み）
 │   │   ├── api/       # APIサーバー
 │   │   ├── web/       # バックエンドサーバー
 │   │   └── README.md  # 実装 proto1 の起動方法等
@@ -28,7 +29,6 @@ kakeibo-diary/
 ```bash
 pnpm install
 pnpm dev:pwa            # PWA アルファ版 (Next.js, localhost:3010)
-pnpm dev:proto1         # プロトタイプ1
 pnpm --filter @kakeibo/kakeibo-diary-pwa storybook # Storybook (localhost:6010)
 pnpm --filter @kakeibo/kakeibo-diary-pwa test
 pnpm --filter @kakeibo/kakeibo-diary-pwa test:watch
