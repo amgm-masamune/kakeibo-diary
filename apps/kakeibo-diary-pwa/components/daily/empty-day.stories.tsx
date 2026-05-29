@@ -22,6 +22,7 @@ export const Default: Story = {
   args: {
     date: "2026-05-27",
     onCreate: () => {},
+    onOpenDailyDrawer: () => {},
   },
 };
 
@@ -30,6 +31,7 @@ export const Sunday: Story = {
   args: {
     date: "2026-05-24",
     onCreate: () => {},
+    onOpenDailyDrawer: () => {},
   },
 };
 
@@ -38,5 +40,6 @@ export const Saturday: Story = {
   args: {
     date: "2026-05-30",
     onCreate: () => {},
+    onOpenDailyDrawer: () => {},
   },
 };

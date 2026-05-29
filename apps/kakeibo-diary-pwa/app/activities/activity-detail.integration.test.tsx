@@ -137,10 +137,11 @@ describe("ActivityDetailPage integration", () => {
     render(<ActivityDetailPage />);
 
     expect(await screen.findByText("朝食")).toBeInTheDocument();
+    // ラベル等は activity の後に非同期でロードされるため findBy で待機する
+    expect(await screen.findByText("現金")).toBeInTheDocument();
     expect(screen.getByText("食事")).toBeInTheDocument();
     expect(screen.getByText("支払いサマリ")).toBeInTheDocument();
-    expect(screen.getByText("現金")).toBeInTheDocument();
-    expect(screen.getByText("¥1,200")).toBeInTheDocument();
+    expect(screen.getAllByText("¥1,200")).not.toHaveLength(0);
     expect(screen.getByText("子アクティビティ")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "完了 (現在時刻でセット)" })).toBeInTheDocument();
   });

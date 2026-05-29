@@ -10,12 +10,6 @@
   ],
   "scripts": {
     "dev": "turbo dev",
-    "dev:proto1": "turbo dev --filter=@kakeibo/proto1-api --filter=@kakeibo/proto1-web",
-    "dev:proto2": "turbo dev --filter=@kakeibo/proto2-api --filter=@kakeibo/proto2-web",
-    "dev:proto3": "turbo dev --filter=@kakeibo/proto3-api --filter=@kakeibo/proto3-web",
-    "dev:proto4": "turbo dev --filter=@kakeibo/proto4",
-    "dev:proto5": "turbo dev --filter=@kakeibo/proto5",
-    "dev:proto6": "turbo dev --filter=@kakeibo/proto6",
     "dev:pwa": "turbo dev --filter=@kakeibo/kakeibo-diary-pwa",
     "build": "turbo build",
     "lint": "turbo lint",
@@ -27,13 +21,13 @@
     "format": "prettier --write \"**/*.{ts,tsx,json,css,md}\""
   },
   "devDependencies": {
-    "@types/node": "^20.17.10",
-    "prettier": "^3.4.2",
+    "@types/node": "^25",
+    "prettier": "^3.8.3",
     "turbo": "^2.3.3",
-    "typescript": "^5.7.2"
+    "typescript": "^6"
   },
   "dependencies": {
-    "vite": "^8.0.12"
+    "vite": "^8.0.14"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -44,8 +38,8 @@
       "core-js-pure"
     ],
     "overrides": {
-      "@types/react": "^19.2.14",
-      "@types/react-dom": "^19.2.0"
+      "@types/react": "^19.2.15",
+      "@types/react-dom": "^19.2.3"
     }
   }
 }

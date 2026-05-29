@@ -3,7 +3,7 @@
 import type React from "react";
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
-import { IconChevLeft, IconClose, IconPlus, KindIcon } from "@/components/icons/icon";
+import { IconChevLeft, IconClose, IconPlus, KindIcon } from "@/components/icons/Icon";
 import { useActivityEditor } from "@/hooks/useActivityEditor";
 import { inferKind } from "@/lib/domain/kind";
 import { toDatetimeLocalInput, fromDatetimeLocalInput } from "@/lib/formatters";

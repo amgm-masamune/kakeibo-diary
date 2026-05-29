@@ -1,5 +1,5 @@
 import type React from "react";
-import { IconCalendar, IconPlus } from "@/components/icons/icon";
+import { IconCalendar, IconPlus } from "@/components/icons/Icon";
 
 const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"] as const;
 
@@ -7,10 +7,12 @@ const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"] as const;
 export interface EmptyDayProps {
   /** YYYY-MM-DD */
   date: string;
+  /** アクティビティ追加（Fab/CreateSheet用） */
   onCreate: () => void;
+  /** デイリードロワーを開く（日記・睡眠編集用） */
+  onOpenDailyDrawer: () => void;
 }
 
-/** date 文字列から曜日（日〜土）を導出する。 */
 function getWeekday(date: string): string {
   const idx = new Date(date + "T00:00:00").getDay();
   return WEEKDAY_JP[idx];
@@ -35,23 +37,38 @@ export function EmptyDay({ date, onCreate }: EmptyDayProps): React.ReactElement 
         {shortDate}（{weekday}）
       </div>
 
-      <div className="text-sm text-text-secondary mb-5 leading-relaxed">
+      <button
+        type="button"
+        onClick={onOpenDailyDrawer}
+        className="block w-full text-sm text-text-secondary mb-5 leading-relaxed bg-transparent border-none p-0 cursor-pointer"
+      >
         この日の記録はまだありません。
         <br />
         最初のアクティビティを残してみよう。
-      </div>
+      </button>
 
       <button
         type="button"
         onClick={onCreate}
-        className="py-2.5 px-5 rounded-pill text-white border-none shadow-accent text-sm font-medium tracking-[.04em] inline-flex items-center gap-1.5"
+        className="py-2.5 px-5 rounded-pill text-white border-none shadow-accent text-sm font-medium tracking-[.04em] inline-flex items-center gap-1.5 mb-3"
         style={{
           background: "linear-gradient(135deg, var(--accent-500), var(--accent-400))",
         }}
       >
         <IconPlus size={16} />
-        記録を始める
+        記録を開始
       </button>
+
+      <div>
+        <button
+          type="button"
+          onClick={onOpenDailyDrawer}
+          className="text-xs text-text-tertiary bg-transparent border-none p-0 cursor-pointer"
+          style={{ textDecoration: "underline" }}
+        >
+          日記・睡眠を記録
+        </button>
+      </div>
     </div>
   );
 }

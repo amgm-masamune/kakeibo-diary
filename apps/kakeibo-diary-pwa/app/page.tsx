@@ -3,21 +3,32 @@ import { useMemo } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
+import { completeActivity } from "@/lib/db/activities";
+import { KindIcon } from "@/components/icons/Icon";
 import { MonthHero } from "@/components/daily/month-hero";
 import { WeekStrip } from "@/components/daily/week-strip";
 import { MonthCalendar } from "@/components/daily/month-calendar";
 import { DailySummary } from "@/components/daily/daily-summary";
 import { EmptyDay } from "@/components/daily/empty-day";
+import { DailyDrawer } from "@/components/daily/daily-drawer";
 import { Timeline } from "@/components/timeline/timeline";
 import { ActivityDrawer } from "@/components/drawer/activity-drawer";
 import { CreateSheet } from "@/components/drawer/create-sheet";
-import { Fab } from "@/components/nav/fab";
+import { Fab } from "@/components/nav/Fab";
 import { useDailyDataset } from "@/state/useDaily";
 
-import { calendarModeAtom, createSheetOpenAtom, drawerActivityAtom, focusedDateAtom } from "@/state/ui";
+import {
+  calendarModeAtom,
+  createSheetOpenAtom,
+  drawerActivityAtom,
+  focusedDateAtom,
+  dailyDrawerOpenAtom,
+} from "@/state/ui";
 import { todayYmd } from "@/lib/formatters";
 import { sumAmounts } from "@/lib/domain/payment-aggregation";
+import { newDailyId, newDailySeparatorId } from "@/lib/domain/ids";
 import type { WeekDay } from "@/components/daily/week-strip";
+import type { Activity, ActivityId, Daily, DailySeparator } from "@/lib/domain/types";
 
 const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"] as const;
 
@@ -37,6 +48,7 @@ export default function DailyPage() {
   const [calMode, setCalMode] = useAtom(calendarModeAtom);
   const setDrawer = useSetAtom(drawerActivityAtom);
   const setCreateSheet = useSetAtom(createSheetOpenAtom);
+  const [dailyDrawerOpen, setDailyDrawerOpen] = useAtom(dailyDrawerOpenAtom);
 
   const today = todayYmd();
   const data = useDailyDataset(focusedDate);
@@ -48,6 +60,56 @@ export default function DailyPage() {
   const activityTypes = useLiveQuery(() => db().activityTypes.toArray(), []) ?? [];
   const labels = useLiveQuery(() => db().paymentLabels.toArray(), []) ?? [];
   const labelsById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+
+  // 現デイリーの境界睡眠アクティビティを取得する
+  const sleepPrevId = data.daily?.startBoundary.kind === "wake"
+    ? data.daily.startBoundary.refId
+    : null;
+  const sleepNextId = data.daily?.endBoundary?.kind === "wake"
+    ? data.daily.endBoundary.refId
+    : null;
+
+  const boundaryActivities = useLiveQuery(
+    async () => {
+      const ids = ([sleepPrevId, sleepNextId] as (string | null)[]).filter(Boolean) as string[];
+      if (ids.length === 0) return [] as Activity[];
+      return db().activities.where("id").anyOf(ids).toArray();
+    },
+    [sleepPrevId, sleepNextId],
+  ) ?? [] as Activity[];
+
+  const sleepPrev = useMemo<Activity | null>(
+    () => boundaryActivities.find((a) => a.id === sleepPrevId) ?? null,
+    [boundaryActivities, sleepPrevId],
+  );
+  const sleepNext = useMemo<Activity | null>(
+    () => boundaryActivities.find((a) => a.id === sleepNextId) ?? null,
+    [boundaryActivities, sleepNextId],
+  );
+
+  // 前日の睡眠が未完了（endedAt === null）かを検出
+  // デイリーの startBoundary.kind === "wake" は起床が記録済みであることを示すため除外する
+  const sleepTypeIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const [id, type] of data.activityTypesById) {
+      if (type.isSleep) ids.add(id);
+    }
+    return ids;
+  }, [data.activityTypesById]);
+
+  const ongoingSleep = useMemo<Activity | null>(() => {
+    // data.daily が未ロード、または起床が記録済み（startBoundary.kind==="wake"）なら不要
+    if (!data.daily || data.daily.startBoundary.kind === "wake") return null;
+    return (
+      allActivitiesRaw.find(
+        (a) =>
+          a.typeId !== null &&
+          sleepTypeIds.has(a.typeId) &&
+          a.endedAt === null &&
+          a.startedAt.slice(0, 10) < focusedDate,
+      ) ?? null
+    );
+  }, [allActivitiesRaw, sleepTypeIds, focusedDate, data.daily]);
 
   // Project-color dots by date (for WeekStrip / MonthCalendar)
   const dotsByDate = useMemo(() => {
@@ -106,8 +168,34 @@ export default function DailyPage() {
     [data.allActivities],
   );
 
+  /** デイリードロワーを開く。デイリーが存在しない場合はセパレータ境界で作成する。 */
+  async function handleOpenDailyDrawer(): Promise<void> {
+    if (!data.daily) {
+      const now = new Date().toISOString();
+      const sepId = newDailySeparatorId();
+      const sep: DailySeparator = { id: sepId, at: now, note: null };
+      await db().dailySeparators.add(sep);
+      const newDaily: Daily = {
+        id: newDailyId(),
+        body: null,
+        tagIds: [],
+        startBoundary: { kind: "separator", refId: sepId },
+        endBoundary: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db().dailies.add(newDaily);
+    }
+    setDailyDrawerOpen(true);
+  }
+
   function handleCreate(): void {
     setCreateSheet(true);
+  }
+
+  async function handleWakeUp(): Promise<void> {
+    if (!ongoingSleep) return;
+    await completeActivity(ongoingSleep.id as ActivityId, new Date().toISOString());
   }
 
   return (
@@ -156,6 +244,7 @@ export default function DailyPage() {
               daily={data.daily}
               totalSpent={dailyTotalSpent}
               activityCount={data.allActivities.length}
+              onOpenDailyDrawer={handleOpenDailyDrawer}
             />
           </div>
         )}
@@ -163,7 +252,23 @@ export default function DailyPage() {
 
       {/* タイムライン or エンプティステート */}
       <div className="px-1 mt-2">
-        {data.allActivities.length > 0 ? (
+        {ongoingSleep && (
+          <div className="px-3 mb-3">
+            <button
+              type="button"
+              onClick={handleWakeUp}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold border-none cursor-pointer"
+              style={{
+                background: "var(--kind-event-wake, #FFB300)",
+                color: "white",
+              }}
+            >
+              <KindIcon kindId="wake" size={16} />
+              起床
+            </button>
+          </div>
+        )}
+        {data.allActivities.length > 0 || data.daily?.startKind === "wake" ? (
           <Timeline
             activities={data.allActivities}
             daily={data.daily}
@@ -172,9 +277,14 @@ export default function DailyPage() {
             projectsById={data.projectsById}
             paymentLabelsById={labelsById}
             onSelectActivity={setDrawer}
+            onOpenDailyDrawer={handleOpenDailyDrawer}
           />
         ) : (
-          <EmptyDay date={focusedDate} onCreate={handleCreate} />
+          <EmptyDay
+            date={focusedDate}
+            onCreate={handleCreate}
+            onOpenDailyDrawer={handleOpenDailyDrawer}
+          />
         )}
       </div>
 
@@ -189,6 +299,12 @@ export default function DailyPage() {
         activityTypesById={data.activityTypesById}
         projectsById={data.projectsById}
         paymentLabelsById={labelsById}
+      />
+
+      <DailyDrawer
+        daily={data.daily}
+        sleepPrev={sleepPrev}
+        sleepNext={sleepNext}
       />
     </div>
   );

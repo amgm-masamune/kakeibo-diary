@@ -2,7 +2,7 @@ import { clsx } from "clsx";
 import type React from "react";
 import { KIND_STYLES } from "@/lib/domain/kind";
 import type { Kind } from "@/lib/domain/kind";
-import { KindIcon } from "@/components/icons/icon";
+import { KindIcon } from "@/components/icons/Icon";
 
 /**
  * アクティビティの kind を視覚的なバッジとして表示する。

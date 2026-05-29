@@ -1,6 +1,6 @@
 import type React from "react";
-import { IconPlus } from "@/components/icons/icon";
-import { ProjectIcon } from "@/components/icons/icon";
+import { IconPlus } from "@/components/icons/Icon";
+import { ProjectIcon } from "@/components/icons/Icon";
 import { formatTime, durationLabel } from "@/lib/formatters";
 import type { Project } from "@/lib/domain/types";
 

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Fab } from "./fab";
+import { Fab } from "./Fab";
 
 const meta = {
   title: "Nav/Fab",

@@ -1,5 +1,5 @@
 import type React from "react";
-import { IconChevDown } from "@/components/icons/icon";
+import { IconChevDown } from "@/components/icons/Icon";
 
 /** MonthHero に渡すプロパティ。 */
 export interface MonthHeroProps {

@@ -8,8 +8,8 @@ import {
   IconCheck,
   IconEdit,
   IconCalendar,
-} from "./icon";
-import type { IconName } from "./icon";
+} from "./Icon";
+import type { IconName } from "./Icon";
 
 // ── Icon（汎用ディスパッチ）────────────────────────────────
 

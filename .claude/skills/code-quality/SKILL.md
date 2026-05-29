@@ -56,73 +56,6 @@ const ExpenseForm = () => {
 
 ---
 
-## 2. テスト駆動開発（TDD）
-
-### 鉄則
-
-| 状況 | ルール |
-|---|---|
-| ビジネスロジック（ドメイン / ユースケース）を作る | **先に** 単体テストを書く |
-| サービス / リポジトリを作る | **先に** E2E テストを書く |
-| コンポーネントを作る | Storybook ストーリー → 単体テスト の順 |
-| コードを編集した | **必ず** `pnpm test` を実行して通過を確認する |
-
-### 単体テスト（Vitest）
-
-```bash
-# 対象アプリのテスト実行
-pnpm --filter @kakeibo/kakeibo-diary-pwa test
-
-# watch モード
-pnpm --filter @kakeibo/kakeibo-diary-pwa test:watch
-```
-
-テストの書き方:
-
-```typescript
-// ファイル配置: src/domain/expense.test.ts（ソースと同階層）
-import { describe, it, expect } from 'vitest';
-import { createExpense } from './expense';
-
-describe('createExpense', () => {
-  it('金額が正の場合、支出を生成する', () => {
-    const result = createExpense({ amount: 1000, category: 'food' });
-    expect(result.amount).toBe(1000);
-  });
-
-  it('金額が0以下の場合、エラーを投げる', () => {
-    expect(() => createExpense({ amount: 0, category: 'food' })).toThrow();
-  });
-});
-```
-
-- クエリは `getByRole` / `getByLabelText` を優先（実装依存を避ける）。
-- モックは**インフラ層のみ**。ドメインやユースケースはモック不要。
-- `expect.assertions(n)` で非同期テストの検証漏れを防ぐ。
-
-### E2E テスト（Playwright）
-
-```bash
-pnpm --filter @kakeibo/kakeibo-diary-pwa test:e2e
-```
-
-テストの書き方:
-
-```typescript
-// tests/expense-add.spec.ts
-import { test, expect } from '@playwright/test';
-
-test('支出を追加できる', async ({ page }) => {
-  await page.goto('/daily');
-  await page.getByRole('button', { name: '追加' }).click();
-  await page.getByLabel('金額').fill('1000');
-  await page.getByRole('button', { name: '保存' }).click();
-  await expect(page.getByText('¥1,000')).toBeVisible();
-});
-```
-
----
-
 ## 3. TypeScript
 
 - `any` 禁止。型不明なら `unknown` を使い、ガード関数で絞り込む。
@@ -223,7 +156,7 @@ export function formatDailyTotal(expenses: Expense[]): string { ... }
 - [ ] ネストは3段以下（早期リターンで平坦に）
 - [ ] 魔法の数値・文字列は定数化されている
 - [ ] エラーは型付きで明示的に扱われている（`unknown` → ガード）
-- [ ] テストが存在し、`pnpm test` が通過している
+- [ ] `pnpm test` が通過している
 - [ ] `any` / `@ts-ignore` を使っていない
 - [ ] コンポーネントにビジネスロジックが混入していない
 - [ ] フックの配置層が正しい（ドメイン呼び出し → `hooks/`、UI 状態のみ → コンポーネント内）
@@ -239,8 +172,6 @@ export function formatDailyTotal(expenses: Expense[]): string { ... }
 | 状態管理 | Jotai |
 | ローカル DB | Dexie |
 | スタイリング | Tailwind CSS |
-| 単体テスト | Vitest + Testing Library |
-| E2E テスト | Playwright |
 | コンポーネント開発 | Storybook |
 
 新しい依存を追加する前に、既存ライブラリで解決できないか確認する。

@@ -1,5 +1,5 @@
 import type React from "react";
-import { KindIcon } from "@/components/icons/icon";
+import { KindIcon } from "@/components/icons/Icon";
 import type { ResolvedDaily } from "@/lib/domain/types";
 import { formatTime } from "@/lib/formatters";
 
@@ -10,6 +10,8 @@ export interface DailySummaryProps {
   daily: ResolvedDaily;
   totalSpent: number;
   activityCount: number;
+  /** デイリードロワー（日記・睡眠編集）を開くコールバック */
+  onOpenDailyDrawer: () => void;
 }
 
 /** body テキストの最初の行をタイトルバッジ、残りを本文として分割する。 */
@@ -35,6 +37,7 @@ export function DailySummary({
   daily,
   totalSpent,
   activityCount,
+  onOpenDailyDrawer,
 }: DailySummaryProps): React.ReactElement {
   const dayNumber = Number(daily.date.slice(-2));
   const weekdayIndex = new Date(daily.date + "T00:00:00").getDay();
@@ -75,15 +78,23 @@ export function DailySummary({
         )}
       </div>
 
-      {/* 本文 */}
+      {/* 本文（クリックでドロワーを開く） */}
       {bodyText !== null && (
-        <p className="my-3 text-sm leading-loose text-text-primary whitespace-pre-wrap">
+        <button
+          type="button"
+          onClick={onOpenDailyDrawer}
+          className="my-3 text-sm leading-loose text-text-primary whitespace-pre-wrap text-left w-full bg-transparent border-none p-0 cursor-pointer"
+        >
           {bodyText}
-        </p>
+        </button>
       )}
 
-      {/* 起床・就寝・支払い合計 */}
-      <div className="flex items-center flex-wrap gap-2.5 text-xs pt-2 border-t border-dashed border-border">
+      {/* 起床・就寝・支出割合（クリックでドロワーを開く） */}
+      <button
+        type="button"
+        onClick={onOpenDailyDrawer}
+        className="flex items-center flex-wrap gap-2.5 text-xs pt-2 border-t border-dashed border-border w-full bg-transparent border-b-0 border-l-0 border-r-0 p-0 cursor-pointer"
+      >
         <span
           className="flex items-center gap-1"
           style={{ color: "var(--kind-event-wake)" }}
@@ -113,12 +124,12 @@ export function DailySummary({
         <span className="text-text-tertiary">·</span>
 
         <span className="text-text-secondary">
-          ¥
-          <span className="text-accent-700 font-medium">
-            {totalSpent.toLocaleString()}
+          支出割合
+          <span className="ml-1 text-accent-700 font-medium">
+            ¥{totalSpent.toLocaleString()}
           </span>
         </span>
-      </div>
+      </button>
     </section>
   );
 }

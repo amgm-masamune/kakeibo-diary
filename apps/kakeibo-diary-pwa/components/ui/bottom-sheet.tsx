@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import type React from "react";
-import { IconClose } from "@/components/icons/icon";
+import { IconClose } from "@/components/icons/Icon";
 
 interface BottomSheetProps {
   open: boolean;
@@ -49,6 +49,7 @@ export function BottomSheet({
         )}
       >
         <div
+          aria-hidden={!open || undefined}
           className={clsx(
             "w-full max-w-3xl bg-surface rounded-t-3xl shadow-lg flex flex-col overflow-hidden",
             open ? "translate-y-0" : "translate-y-full",

@@ -9,7 +9,7 @@ import DailyPage from "./page";
 let testDb: KakeiboDB;
 
 beforeEach(async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-05-27T12:00:00Z"));
   testDb = await setupTestDb();
 });
@@ -27,12 +27,12 @@ describe("DailyPage integration", () => {
       </Provider>
     );
 
-    expect(screen.getByText("この日の記録はまだありません。")).toBeInTheDocument();
+    expect(screen.getByText("この日の記録はまだありません")).toBeInTheDocument();
 
     const sheetTitle = screen.getByText("アクティビティを追加");
     expect(sheetTitle).not.toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "記録を始める" }));
+    await userEvent.click(screen.getByRole("button", { name: "記録を追加" }));
     expect(sheetTitle).toBeVisible();
   });
 });

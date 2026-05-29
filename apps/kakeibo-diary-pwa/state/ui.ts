@@ -31,3 +31,6 @@ export const createSheetDefaultProjectIdAtom = atom<string>("");
 
 /** 「続けて記録」モードで開くかどうか。 */
 export const createSheetShowOngoingAtom = atom<boolean>(false);
+
+/** デイリー用ドロワー（日記・睡眠情報の編集）の開閉状態。 */
+export const dailyDrawerOpenAtom = atom<boolean>(false);

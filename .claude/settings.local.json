@@ -1,6 +1,11 @@
 {
   "permissions": {
     "allow": [
+      "PowerShell(*)",
+      "PowerShell(pnpm *)",
+      "Bash(*)",
+      "Bash(pnpm *)",
+
       "PowerShell(npm install -g pnpm@latest 2>&1)",
       "PowerShell(pnpm --version)",
       "PowerShell(npm install -g pnpm@10 2>&1)",

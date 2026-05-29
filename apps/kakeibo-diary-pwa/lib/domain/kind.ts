@@ -1,4 +1,4 @@
-import type { IconName } from "@/components/icons/icon";
+import type { IconName } from "@/components/icons/Icon";
 
 /**
  * アクティビティの "kind" はタイムラインで使用する表示分類。

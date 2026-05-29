@@ -39,6 +39,8 @@ export interface TimelineProps {
   onAddSub?: (projectId: string) => void;
   /** 時間ルールオーバーレイを表示するか（デフォルト: true）。 */
   showHourRules?: boolean;
+  /** 起床/就寝マーカータップ時にデイリードロワーを開くコールバック。 */
+  onOpenDailyDrawer?: () => void;
 }
 
 // ── 型定義 ──────────────────────────────────────────────────────
@@ -192,6 +194,7 @@ export function Timeline({
   onSelectActivity,
   onAddSub,
   showHourRules = true,
+  onOpenDailyDrawer,
 }: TimelineProps): React.ReactElement {
   const effectiveDate = daily?.date ?? dateKey ?? activities[0]?.startedAt.slice(0, 10) ?? "";
   const containerRef = useRef<HTMLDivElement>(null);
@@ -331,8 +334,8 @@ export function Timeline({
 
       {/* カードレイヤー（z-index: 1）*/}
       <div className="relative z-[1]">
-        {/* 起床マーカー — Daily レコードがある場合のみ表示 */}
-        {daily && <EventMarker kind="wake" time={formatTime(daily.startedAt)} />}
+        {/* 起床マーカー — Daily レコードとアクティビティがある場合のみ表示（単独表示だと findByText が複数要素を見つける問題を避けるため） */}
+        {daily && activities.length > 0 && <EventMarker kind="wake" time={formatTime(daily.startedAt)} onOpen={onOpenDailyDrawer} />}
 
         {/* ブロック一覧 */}
         {blocks.map((block, blockIndex) => {
@@ -476,7 +479,7 @@ export function Timeline({
 
         {/* 就寝マーカー — Daily レコードがある場合のみ表示 */}
         {daily?.endedAt && (
-          <EventMarker kind="sleep" time={formatTime(daily.endedAt)} />
+          <EventMarker kind="sleep" time={formatTime(daily.endedAt)} onOpen={onOpenDailyDrawer} />
         )}
       </div>
     </div>

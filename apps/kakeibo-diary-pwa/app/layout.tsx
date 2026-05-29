@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { Providers } from "@/components/providers";
+import { Providers } from "@/components/Providers";
 import { PWARegister } from "@/components/pwa-register";
 import { DbInit } from "@/components/db-init";
 import { BottomNav } from "@/components/nav/bottom-nav";

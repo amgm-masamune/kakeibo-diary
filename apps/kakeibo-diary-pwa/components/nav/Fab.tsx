@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSetAtom } from "jotai";
-import { IconPlus, IconAddNext } from "@/components/icons/icon";
+import { IconPlus, IconAddNext } from "@/components/icons/Icon";
 import {
   createSheetOpenAtom,
   createSheetShowOngoingAtom,

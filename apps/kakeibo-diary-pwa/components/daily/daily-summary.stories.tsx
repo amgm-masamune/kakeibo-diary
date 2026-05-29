@@ -40,12 +40,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const noop = () => {};
+
 /** デフォルト（タイトルバッジ・本文・就寝あり） */
 export const Default: Story = {
   args: {
     daily: SAMPLE_DAILY,
     totalSpent: 15800,
     activityCount: 8,
+    onOpenDailyDrawer: noop,
   },
 };
 
@@ -55,6 +58,7 @@ export const NoEndTime: Story = {
     daily: { ...SAMPLE_DAILY, endedAt: null, endBoundary: null, endKind: null },
     totalSpent: 3200,
     activityCount: 3,
+    onOpenDailyDrawer: noop,
   },
 };
 
@@ -64,6 +68,7 @@ export const NoDiaryBody: Story = {
     daily: { ...SAMPLE_DAILY, body: null },
     totalSpent: 0,
     activityCount: 0,
+    onOpenDailyDrawer: noop,
   },
 };
 
@@ -73,6 +78,7 @@ export const LargeSpent: Story = {
     daily: SAMPLE_DAILY,
     totalSpent: 1234567,
     activityCount: 25,
+    onOpenDailyDrawer: noop,
   },
 };
 
@@ -82,5 +88,6 @@ export const Sunday: Story = {
     daily: { ...SAMPLE_DAILY, date: "2026-05-24", startedAt: "2026-05-24T08:00:00.000Z" },
     totalSpent: 5000,
     activityCount: 5,
+    onOpenDailyDrawer: noop,
   },
 };

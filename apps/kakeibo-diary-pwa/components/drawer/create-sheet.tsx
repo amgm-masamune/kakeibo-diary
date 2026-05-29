@@ -5,7 +5,7 @@ import type React from "react";
 import { useAtom } from "jotai";
 import { clsx } from "clsx";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
-import { IconPlus, KindIcon } from "@/components/icons/icon";
+import { IconPlus, KindIcon } from "@/components/icons/Icon";
 import {
   createSheetOpenAtom,
   createSheetDefaultProjectIdAtom,
@@ -64,6 +64,7 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
   const [showOngoing] = useAtom(createSheetShowOngoingAtom);
 
   const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
   const [typeId, setTypeId] = useState<ActivityTypeId | null>(null);
   const [importance, setImportance] = useState<Importance>("medium");
   const [projectId, setProjectId] = useState<ProjectId | "">("");
@@ -75,6 +76,7 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
     if (open) {
       const now = toDatetimeLocalInput(new Date().toISOString());
       setTitle("");
+      setBody("");
       setTypeId(null);
       setImportance("medium");
       setProjectId((defaultProjectId as ProjectId) || "");
@@ -94,6 +96,7 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
 
     const draft = makeEmptyDraft();
     draft.title = title.trim();
+    draft.body = body.trim() || null;
     draft.startedAt = startInput ? fromDatetimeLocalInput(startInput) : new Date().toISOString();
     draft.endedAt = endInput ? fromDatetimeLocalInput(endInput) : null;
     draft.typeId = typeId;
@@ -115,8 +118,11 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
     <BottomSheet open={open} onClose={handleClose} title="アクティビティを追加" maxHeight="88dvh">
       <div className="px-[18px] pt-2">
         {/* Title input */}
-        <FormLabel>タイトル</FormLabel>
+        <label htmlFor="create-sheet-title">
+          <FormLabel>アクティビティ名</FormLabel>
+        </label>
         <input
+          id="create-sheet-title"
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -128,8 +134,11 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
         {/* Time row */}
         <div className="flex gap-2 mt-3.5">
           <div className="flex-1">
-            <FormLabel>開始</FormLabel>
+            <label htmlFor="create-sheet-start">
+              <FormLabel>開始</FormLabel>
+            </label>
             <input
+              id="create-sheet-start"
               type="datetime-local"
               value={startInput}
               onChange={(e) => setStartInput(e.target.value)}
@@ -143,6 +152,7 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
             </FormLabel>
             <input
               type="datetime-local"
+              aria-label="終了"
               value={endInput}
               onChange={(e) => setEndInput(e.target.value)}
               className={datetimeInputClass}
@@ -241,6 +251,18 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
             </div>
           </>
         )}
+        {/* Memo */}
+        <label htmlFor="create-sheet-memo">
+          <FormLabel className="mt-3.5">メモ</FormLabel>
+        </label>
+        <textarea
+          id="create-sheet-memo"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="補足メモを入力"
+          rows={3}
+          className="w-full py-[9px] px-[10px] border border-border-strong rounded-md text-[13px] font-[inherit] bg-surface text-text-primary outline-none box-border resize-y"
+        />
       </div>
 
       {/* CTAs */}

@@ -3,7 +3,7 @@
 import { clsx } from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { IconCalendar, IconFolder, IconStack, IconCog } from "@/components/icons/icon";
+import { IconCalendar, IconFolder, IconStack, IconCog } from "@/components/icons/Icon";
 
 type NavTabId = "home" | "projects" | "records" | "settings";
 

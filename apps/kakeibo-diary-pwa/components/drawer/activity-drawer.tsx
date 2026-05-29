@@ -14,7 +14,7 @@ import {
   IconArrowUp,
   IconArrowDown,
   IconEdit,
-} from "@/components/icons/icon";
+} from "@/components/icons/Icon";
 import { drawerActivityAtom } from "@/state/ui";
 import { inferKind, KIND_STYLES } from "@/lib/domain/kind";
 import { formatYen } from "@/lib/formatters";
