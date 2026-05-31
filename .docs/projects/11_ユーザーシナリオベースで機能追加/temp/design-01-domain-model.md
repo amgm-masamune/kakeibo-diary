@@ -20,6 +20,10 @@
 | 編集モード (EditorMode) | ドロワーの `normal`（通常）/ `payment`（支払い）。支払い欄の表示を制御する。 |
 | ドロワーセッション (DrawerSession) | ドロワーを開いてから閉じる/キャンセルするまでの、ロールバック用スナップショットを保持する単位。永続化しない。詳細は [03](./design-03-drawer.md)。 |
 | 支払い方法 (PaymentMethod) | 現金・カード等の支払い手段マスタ。新規エンティティ。 |
+| 睡眠セパレータ | 2つのデイリーを区切っている **Sleep アクティビティ**（`isSleep=true`）。1つのデイリーの終了境界かつ次のデイリーの開始境界になりうる（[requirements.md](../requirements.md) L17-21）。データ上は `BoundaryRef.kind="wake"` で参照される Sleep。 |
+| セパレータ (DailySeparator) | 睡眠を伴わずにデイリーを区切るための非睡眠境界（既存エンティティ）。「起床時間でもここで区切りたい」ニーズ（L21）に対応。`BoundaryRef.kind="separator"`。 |
+| 表示日付範囲 (displayDateRange) | デイリーをカレンダー上のどの日付（範囲）に表示するか。**保存値**（§6.2）。作成時刻から 21時ルールで初期化し、ユーザーが範囲を編集できる（L22）。従来の中点ルール（導出）を置き換える。 |
+| 推定就寝時刻 (startedAtEstimated) | 起床フローで前回の就寝が無いとき、就寝時刻を「起床の6時間前」で暫定自動入力した Sleep に立つフラグ。UI でオレンジ・ハイライト表示し、ユーザーが就寝時刻を編集すると解除（§2.1 / [02 §6.4](./design-02-business-rules.md)）。 |
 
 ---
 
@@ -40,6 +44,14 @@ erDiagram
   ActivityPreset }o--o| ActivityType : typeId
   ActivityPreset }o--o{ Project : projectIds
 
+  Activity {
+    string startedAt "就寝時刻含む(必須)"
+    boolean startedAtEstimated "推定就寝フラグ__新規"
+  }
+  Daily {
+    string displayStartDate "表示開始日__新規"
+    string displayEndDate "表示終了日__新規"
+  }
   Payment {
     number amount
     string labelId "カテゴリ"
@@ -65,7 +77,17 @@ erDiagram
 
 ## 2. 変更: Activity
 
-`apps/kakeibo-diary-pwa/lib/domain/types.ts` の `Activity` は **構造変更なし**。既存の `parentId` / `orderIndex` / `projectIds` / `payments` で本要件の大半を表現できる。
+`apps/kakeibo-diary-pwa/lib/domain/types.ts` の `Activity` は既存構造をほぼ維持する。既存の `parentId` / `orderIndex` / `projectIds` / `payments` で本要件の大半を表現できる。**追加は任意フィールド `startedAtEstimated` の 1 つのみ**。
+
+### 2.1 追加: `startedAtEstimated`
+
+| 属性 | 型 | 変更 | 説明 |
+| --- | --- | --- | --- |
+| startedAtEstimated | **boolean?** | **追加** | 起床フローで前回の就寝が無いとき、就寝時刻（`startedAt`）を「起床（`endedAt`）の6時間前」で暫定自動入力した Sleep に `true` を立てる。UI でオレンジ・ハイライト（[02 §6.4](./design-02-business-rules.md) / [03 §6](./design-03-drawer.md)）。未指定は `false` 相当 |
+
+- `startedAt` は **必須のまま**（`null` 許容にしない）。「就寝時刻が未確定」は暫定値（wake − 6h）＋本フラグで表現し、既存の時刻制約・境界導出・`orderIndex` 計算の不変条件を壊さない。
+- ユーザーが当該 Sleep の `startedAt` を編集したら `startedAtEstimated=false`（または削除）に更新する。
+- 埋め込み VO ではないが任意フィールドのため、既存行は `undefined`（=`false`扱い）。Dexie マイグレーション不要（§8）。
 
 確認した不変条件（既存実装を踏襲）:
 
@@ -143,21 +165,44 @@ erDiagram
 
 ---
 
-## 6. Daily / 睡眠まわり（変更なし・運用の明確化）
+## 6. 変更: Daily（表示日付範囲の保存・境界の明確化）
 
-デイリーは既存どおり境界（`startBoundary` / `endBoundary`）で定義され、`wake` 境界は Sleep アクティビティ（`ActivityType.isSleep`）を参照する（`lib/domain/daily-boundaries.ts`）。
+[requirements.md](../requirements.md) L17-22 の【追加】を反映する。Daily は既存どおり **2つの境界（`startBoundary` / `endBoundary`）に明示的に紐づき、日記など固有データを持つエンティティ**（L17-18）。本要件では **`displayStartDate` / `displayEndDate` の 2 フィールドを追加**し、日付導出ロジック（中点ルール）を保存値へ置き換える。
 
-本要件で扱う「起床/就寝の編集」「前回の睡眠・次の睡眠」はすべて **Sleep アクティビティの編集**として実現する。モデル追加は不要。詳細な操作規則は [02 §6](./design-02-business-rules.md)、UI は [04 §2](./design-04-screens-ui.md)。
+### 6.1 境界と用語（L17-21 の明確化・モデル変更なし）
 
-### 6.1 「記録をはじめる」で作るデイリー（TC-DDB-03）
+| 概念 | データ表現 |
+| --- | --- |
+| デイリー | `Daily`。`startBoundary`（必須）/ `endBoundary`（進行中は null）を持つ |
+| 睡眠セパレータ | デイリーを区切る Sleep アクティビティ。`BoundaryRef.kind="wake"` で参照。1つの Sleep が **あるデイリーの `endBoundary` かつ次のデイリーの `startBoundary`** になりうる（L19）。仮眠等、どのデイリー境界にもならない Sleep もある |
+| セパレータ | 睡眠を伴わない区切り `DailySeparator`。`BoundaryRef.kind="separator"`（L21） |
 
-睡眠がまだ無い日にデイリーを作る必要がある。既存の境界モデルは「睡眠 or セパレータ」を要求するため、以下の方針とする。
+「起床/就寝の編集」「前回の睡眠・次の睡眠」はすべて **Sleep アクティビティの編集**として実現する（操作規則は [02 §6](./design-02-business-rules.md)、UI は [04 §2](./design-04-screens-ui.md)）。
 
-- `startBoundary` を **新規 DailySeparator（時刻 = その日の操作時刻 or 日付の正午起点）** とした Daily を作成する。
-- 睡眠が未記録の間、デイリードロワー上部の睡眠枠は **点線プレースホルダ**（TC-DDB-09）。
-- 後から「起床（前回の睡眠の終了時刻）」を入力すると、`startBoundary` を `wake` 境界へ昇格できる。
+### 6.2 表示日付範囲（L22・中点ルール廃止）
 
-> これは新規 DB 関数 `startDailyForDate(date)` として実装する（[02 §6.4](./design-02-business-rules.md)）。境界昇格の可否は要検討事項（[02 §8](./design-02-business-rules.md)）。
+デイリーが **カレンダー上のどの日付（範囲）に表示されるか** を保存値として持つ。
+
+| 属性 | 型 | 説明 |
+| --- | --- | --- |
+| displayStartDate | string(YYYY-MM-DD) | 表示範囲の開始日 |
+| displayEndDate | string(YYYY-MM-DD) | 表示範囲の終了日（既定 = `displayStartDate`） |
+
+- **初期化（21時ルール）**: デイリー作成時刻 `T` に対し `d = dateOf(T)`。`T` が **21:00 以降**なら `d = dateOf(T) + 1日`。`displayStartDate = displayEndDate = d`（L22）。
+- ユーザーは範囲を編集でき（[04 §2](./design-04-screens-ui.md)）、`displayStartDate ≤ displayEndDate` の連続範囲を表す。
+- カレンダー表示判定: 日付 `x` のダッシュボードに出すのは `displayStartDate ≤ x ≤ displayEndDate` のデイリー。
+- **中点ルール（`computeDailyDate` / `daily-boundaries.ts §2.1`）は廃止**。`ResolvedDaily.date` は導出をやめ、代表日 = `displayStartDate` とする（既存コンシューマ互換用）。`resolveDaily` の日付計算ロジックと `previousDailyDate`／`nextDailyStartedAt` 経由の日付推定（§2.2）も削除（[02 §1](./design-02-business-rules.md)）。
+- 移行: 既存行は version 2 アップグレード時に旧導出日付（または `createdAt` の日付）で `displayStartDate`/`displayEndDate` を補完（§8）。
+
+### 6.3 起床フローで作るデイリー（統合・TC-DDB-03 / TC-DAC 群）
+
+「1日を始める（起床）」は **その日付のデイリーが無いときの唯一の作成導線**（②空タイムラインの「記録を開始」・③ダッシュボードの「記録をはじめる」は同一）。作成されるデイリーの `startBoundary` は **常に `wake`（Sleep アクティビティ）** とする。
+
+- 前回の就寝（= 最新 Sleep が `endedAt=null`）があれば、その Sleep を起床完了させて `startBoundary` にする。
+- 前回の就寝が無ければ、新規 Sleep を作成（就寝時刻 = 起床の6時間前で暫定自動入力・`startedAtEstimated=true`、§2.1）し、その `endedAt`（= 起床時刻 = 操作時刻）を `startBoundary` にする。
+- 分岐の詳細フロー・文言は [02 §6.4](./design-02-business-rules.md)、UI は [04 §4](./design-04-screens-ui.md)。
+- これに伴い、旧設計の **「デイリーアクティビティ」（先頭の特殊アクティビティ）概念は廃止**し、起床はデイリー（境界）の作成として表現する（要件 L24-30 に整合）。
+- 旧 `startDailyForDate(date)`（セパレータ起点）は不要。`DailySeparator` 起点の作成はユーザーが明示的に区切る場合（L21）にのみ用いる。
 
 ---
 
@@ -194,7 +239,8 @@ this.version(2).stores({
   projects: "id, parentId, categoryId, isArchived, title",
   projectCategories: "id, parentId, name",
   paymentLabels: "id, parentId, name",
-  dailies: "id, createdAt",
+  // 変更: 表示日付範囲でカレンダー絞り込みするためインデックス追加
+  dailies: "id, createdAt, displayStartDate, displayEndDate",
   dailySeparators: "id, at",
   tags: "id, &name",
   // 追加
@@ -203,7 +249,20 @@ this.version(2).stores({
 });
 ```
 
-- `Payment` への `methodId` / `note` 追加は **埋め込み VO** のため Dexie のマイグレーション不要（既存行は `undefined` → 読み出し時に `null` 補完）。
+- `Payment` への `methodId` / `note` 追加、`Activity` への `startedAtEstimated` 追加は **埋め込み/任意フィールド** のため読み出し時の補完で足り、インデックス変更も不要。
+- `Daily` への `displayStartDate` / `displayEndDate` は **インデックス対象**かつ移行で値が必要なため、version 2 の `upgrade()` で既存行をバックフィルする:
+
+```ts
+this.version(2).stores({ /* 上記 */ }).upgrade(async (tx) => {
+  // 既存デイリーに表示日付範囲を補完（旧・導出日付がなければ createdAt の日付）。
+  await tx.table("dailies").toCollection().modify((d) => {
+    const ymd = (d.date ?? d.createdAt)?.slice(0, 10);
+    d.displayStartDate ??= ymd;
+    d.displayEndDate ??= ymd;
+  });
+});
+```
+
 - `KakeiboDB` クラスに `paymentMethods` / `activityPresets` の `Table` を追加。
 - `lib/seed.ts` の `seedIfEmpty()` に PaymentMethod と初期 ActivityPreset 投入を追加。
 
@@ -213,10 +272,12 @@ this.version(2).stores({
 
 | ファイル | 変更内容 |
 | --- | --- |
-| `lib/domain/types.ts` | `Payment` に `methodId`/`note` 追加、`PaymentMethod`/`ActivityPreset` 型・各ブランド ID 追加 |
+| `lib/domain/types.ts` | `Payment` に `methodId`/`note` 追加、`Activity` に `startedAtEstimated?` 追加、`Daily` に `displayStartDate`/`displayEndDate` 追加、`PaymentMethod`/`ActivityPreset` 型・各ブランド ID 追加 |
 | `lib/domain/ids.ts` | `newPaymentMethodId` / `newActivityPresetId` 追加 |
 | `lib/domain/tag-presets.ts` | `ActivityDraft` に `placement`/`editorMode`/`inheritedProjectIds`、`Placement` 型追加 |
-| `lib/db/index.ts` | version 2、`paymentMethods`/`activityPresets` テーブル追加 |
+| `lib/domain/daily-boundaries.ts` | **中点ルール廃止**: `computeDailyDate` 削除、`resolveDaily` の日付導出を `displayStartDate` 参照へ変更（`previousDailyDate`/§2.2 推定も削除） |
+| `lib/db/index.ts` | version 2、`dailies` インデックス拡張＋`upgrade()` バックフィル、`paymentMethods`/`activityPresets` テーブル追加 |
+| `lib/db/dailies.ts` | デイリー作成時の `displayStartDate`/`displayEndDate` 初期化（21時ルール）、範囲編集 API |
 | `lib/db/masters.ts` | PaymentMethod CRUD 追加 |
 | `lib/db/activity-presets.ts`（新規） | ActivityPreset CRUD（[05](./design-05-activity-presets.md)） |
 | `lib/seed.ts` | PaymentMethod・初期 ActivityPreset の投入 |
@@ -227,5 +288,6 @@ this.version(2).stores({
 
 - TC-PAY-04（支払い項目に方法・カテゴリ・メモ）: §3
 - TC-TLB-01〜04 のデータ基盤（ActivityPreset）: §5
-- TC-DDB-03/09 のデータ基盤（デイリー作成・睡眠未記録）: §6
+- TC-DLY-01/02（デイリーの表示日付・21時ルール・範囲編集）: §6.2
+- TC-DAC-01〜09 のデータ基盤（起床フローでのデイリー作成・睡眠未記録）: §6.3
 - TC-DRW-03/04（配置・編集モードの状態）: §7

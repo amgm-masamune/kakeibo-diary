@@ -12,9 +12,11 @@
 
 - **§4.1 親包含**: 子の時刻が親をはみ出す場合、親を自動拡張（`resolveTimeConstraints`）。
 - **§4.2 兄弟衝突**: 直前兄弟と重なる場合、直前兄弟の `endedAt` を新規の `startedAt` まで縮める。
-- デイリー境界・日付計算は `daily-boundaries.ts`（§2.1 中点ルール）を維持。
+- デイリー境界の解決（`startBoundary`/`endBoundary` → 時刻）は `daily-boundaries.ts` を維持。
 
 新ルールはこれらの **上に積む**。配置確定後は必ず `resolveTimeConstraints` を通す。
+
+> **変更（L22）**: デイリーの **日付計算（§2.1 中点ルール `computeDailyDate`）は廃止**する。日付は導出せず `Daily.displayStartDate`/`displayEndDate` の **保存値**とし、作成時に 21時ルールで初期化（§6.7）、ユーザーが範囲編集する。`resolveDaily` の日付導出・`previousDailyDate`（§2.2）も削除（[01 §6.2](./design-01-domain-model.md)）。時刻制約（`resolveTimeConstraints`）はそのまま維持。
 
 ---
 
@@ -210,33 +212,72 @@ flowchart TD
 
 開始/終了境界に Sleep が無い（セパレータ境界）場合、睡眠枠は点線プレースホルダのみ。タップで「起床/就寝を記録」フローへ。
 
-### 6.4 「記録をはじめる」（TC-DDB-03）
+### 6.4 「1日を始める（起床）」フロー（統合・TC-DAC / TC-DDB-03）
 
-新規 DB 関数:
+[requirements.md](../requirements.md) L24-38 の【追加】を反映。**その日付のデイリーが無いときの唯一の作成導線**で、文言は「1日を始める（起床）」（L30）。旧設計の「記録を開始」「記録をはじめる」「起床ボタン」「デイリーアクティビティ」はすべてこの 1 フローに統合する（[01 §6.3](./design-01-domain-model.md)）。
 
+**前回の就寝判定（L27/L30）**: 「前回の就寝がある」= **最新の Sleep アクティビティが未完了（`endedAt === null`）**。完了済み、または Sleep が 1 つも無ければ「前回の就寝が無い」。
+
+```mermaid
+flowchart TD
+  A["『1日を始める（起床）』をタップ"] --> B{"最新 Sleep が未完了?"}
+  B -- "未完了(前回の就寝あり)" --> C{"最後の就寝から24時間以内?"}
+  C -- はい --> D["確認: 『前回の就寝（{時刻}）から起床します。』<br/>[はい] / [キャンセル]"]
+  C -- いいえ --> E["確認: 『前回の就寝（{時刻}）から起床します。』<br/>[はい] / [別の就寝から起床] / [キャンセル]"]
+  D -->|はい| W1["最後の就寝を起床完了<br/>(endedAt=操作時刻)→新デイリーの startBoundary(wake)"]
+  E -->|はい| W1
+  E -->|別の就寝から起床| W2["最後の睡眠は別の就寝として残す<br/>新規 Sleep を作成し起床"]
+  B -- "完了/睡眠なし(前回の就寝なし)" --> F["確認: 『前回の1日（{日付}）の就寝がありません。作成しますか？』<br/>[作成する] / [作成しない]"]
+  F -->|作成する| G["前回デイリーの最後に就寝未確定 Sleep を作成<br/>(就寝=起床-6h・startedAtEstimated=true)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
+  F -->|作成しない| H["就寝未確定 Sleep を新規作成<br/>(就寝=起床-6h・startedAtEstimated=true・前回デイリーは触らない)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
+  W1 --> Z["新 Daily 作成→デイリードロワーを開く"]
+  W2 --> Z
+  G --> Z
+  H --> Z
 ```
-startDailyForDate(date): DailyId
-  // その日にデイリーが無い前提
-  sep = addStandaloneSeparator(at = 操作時刻)   // 既存 addSeparator とは別。分割しない単独作成
-  daily = { startBoundary: {kind:"separator", refId: sep.id}, endBoundary: null, body: null, ... }
-  return daily.id
-```
 
-作成後、デイリードロワーをそのデイリーで開く。
+分岐の詳細:
 
-> 既存 `addSeparator` は「既存デイリーを2分割」する副作用がある。記録ゼロ日には対象デイリーが無く分割は起きないが、副作用回避のため分割なしの単独パスを用意する。境界の `wake` 昇格は §8(3)。
+| 分岐 | 操作（L31-38） |
+| --- | --- |
+| 前回の就寝あり・「はい」 | 最後の就寝（最新 Sleep）を `endedAt = 操作時刻` で完了し、新 Daily の `startBoundary = {kind:"wake", refId: その Sleep}` |
+| 前回の就寝あり・「別の就寝から起床」 | 最後の睡眠は別の就寝（時間が空いた就寝）としてそのまま残し、新規 Sleep を作成して起床。**最後の就寝から24時間以内のときはこの選択肢を出さない**（L37） |
+| 前回の就寝あり・「キャンセル」 | 何もしない（L38） |
+| 前回の就寝なし・「作成する」 | **前回デイリーの最後に** 就寝時刻未確定の Sleep を作成（就寝 = 起床の6時間前・`startedAtEstimated=true`）、その `endedAt`（起床 = 操作時刻）を今回デイリーの開始境界にする（L33） |
+| 前回の就寝なし・「作成しない」 | 就寝時刻未確定の Sleep を新規作成（前回デイリーは触らない）、その `endedAt` を今回デイリーの開始境界にする（L34） |
 
-### 6.5 就寝アクティビティ作成（TC-TLB-05/06）
+- **推定就寝時刻**: 「前回の就寝なし」分岐で作成する Sleep の `startedAt` は **起床（`endedAt`）の6時間前**で暫定自動入力し、`startedAtEstimated=true` を立てる（[01 §2.1](./design-01-domain-model.md)）。ユーザーが就寝時刻を編集すると解除。`startedAt` は常に有効値（必須維持）。
+- 作成された Daily の `displayStartDate`/`displayEndDate` は §6.7 の 21時ルールで初期化。
+- 作成後、デイリードロワー（[04 §2](./design-04-screens-ui.md)）をそのデイリーで開く。
+- これらの境界変更（前回 Sleep の完了等）は `*Tracked` 保存で pre-image を退避し、ダイアログ「キャンセル」やドロワー「キャンセル」でロールバックできる（[03 §4-§5](./design-03-drawer.md)）。
+- DB 関数イメージ: `startDayByWakeUp({ branch, sleepId?, at })` を `lib/db/dailies.ts` に追加。`addStandaloneSeparator` は L21（睡眠を伴わない明示区切り）専用に限定して残す。
 
-タイムライン最下部「就寝」ボタン → 就寝作成ダイアログ。
+### 6.5 就寝アクティビティ作成（TC-TLB-05/06・「1日を終える（就寝）」）
 
-- 就寝 = `ActivityType.isSleep === true` のアクティビティを `startedAt = 現在時刻`（編集可）で作成。
-- 作成後、`ensureDailyForWake` 相当でデイリー境界が更新される（既存 `lib/db/dailies.ts`）。
+タイムライン最下部「就寝」ボタン（文言 **「1日を終える（就寝）」**・L30/L39）→ 就寝作成ダイアログ。
+
+- 就寝 = `ActivityType.isSleep === true` のアクティビティを `startedAt = 現在時刻`（編集可）で作成。`startedAtEstimated` は立てない（就寝時刻はユーザーの操作時刻で確定）。
+- 作成後、`ensureDailyForWake` 相当で当デイリーの終了境界が更新される（既存 `lib/db/dailies.ts`）。この就寝が次のデイリーの開始境界（= 睡眠セパレータ）になりうる。
 - このダイアログは [03](./design-03-drawer.md) の編集ドロワーを「就寝種類固定・支払いモード不可」で開く特化版。
 
 ### 6.6 FAB からの起床/就寝禁止（TC-TLB-07）
 
 `+`（FAB）からの作成ドロワーでは、種類グリッドから `isSleep === true` の種類を除外する。起床は種類ではなく睡眠の終了として表現されるため、そもそも「起床」種類は出さない。就寝は専用「就寝」ボタン経由のみ。
+
+### 6.7 デイリーの表示日付割当（21時ルール）と範囲編集（TC-DLY-01/02）
+
+[requirements.md](../requirements.md) L22 の【追加】。中点ルールを廃止し、保存値とする（[01 §6.2](./design-01-domain-model.md)）。純関数を `lib/domain/daily-boundaries.ts`（または新規 `daily-date.ts`）に置く。
+
+```
+initialDisplayDate(createdAtIso):
+  d = ローカル日付(createdAtIso)
+  if ローカル時刻(createdAtIso) >= 21:00 → d = d + 1日
+  return d            // displayStartDate = displayEndDate = d
+```
+
+- デイリー作成時（§6.4 の起床フロー等）に `displayStartDate = displayEndDate = initialDisplayDate(now)` で初期化。
+- ユーザーはデイリードロワーで範囲を編集できる（`displayStartDate ≤ displayEndDate` の連続範囲）。
+- カレンダー/ダッシュボード表示判定: 日付 `x` に対し `displayStartDate ≤ x ≤ displayEndDate` のデイリーを表示（[04 §1](./design-04-screens-ui.md)）。複数日にまたがるデイリーは範囲内の各日付に出る。
 
 ---
 
@@ -259,11 +300,15 @@ UI は常時1行表示、入力で更新（[03 §7](./design-03-drawer.md)）。
 
 ## 8. 未決事項（実装前に要確認）
 
-1. **child モードで基準を完了させるか**: 本設計は「after のみ完了、child は非完了」。要件 L79 は add ドロワー一般で「前アクティビティ自動完了」とも読めるため確認したい。
+1. **child モードで基準を完了させるか**: 本設計は「after のみ完了、child は非完了」。要件 L57-58 が明示（「後ろに作る場合、基準を完了」「子として作る場合、基準は未完了のまま」）のため確定。→ TC-AAB-13/14 に対応。
 2. **直接プロジェクト×削除時の“配置場所も外へ”の厳密挙動**（§3.7）: 最小実装（プロジェクトのみ除去）で許容か、配置 parentId の繰り上げまで必要か。
-3. **セパレータ境界 → wake 境界への昇格**（§6.4）: 「記録をはじめる」で作った separator 起点デイリーに後から起床を入れた場合、境界差し替えを許すか、別途睡眠を追加するだけにするか。
-4. **支払い時刻の精度**（[01 §3.1](./design-01-domain-model.md)）: 日単位（既存）で良いか、時分まで持つか。
-5. **「1日の支出割合」の定義**（[04 §1.2](./design-04-screens-ui.md)）: その日の支出のカテゴリ別構成比、と解釈。月比など別解釈なら要修正。
+3. **支払い時刻の精度**（[01 §3.1](./design-01-domain-model.md)）: 日単位（既存）で良いか、時分まで持つか。
+4. **「1日の支出割合」の定義**（[04 §1.2](./design-04-screens-ui.md)）: その日の支出のカテゴリ別構成比、と解釈。月比など別解釈なら要修正。
+
+> **解決済み（本改訂で確定）**:
+> - デイリー日付の中点ルールは廃止し、`displayStartDate`/`displayEndDate` の保存値＋21時ルール初期化に変更（§6.7・L22 で確定）。
+> - 起床・デイリー開始の導線（記録を開始／記録をはじめる／起床ボタン）は「1日を始める（起床）」フローに統合。デイリー開始境界は常に `wake`（§6.4・ユーザー確認済み）。旧「デイリーアクティビティ」概念は廃止。
+> - 就寝未確定 Sleep は `startedAt` 必須を維持し「起床−6h の暫定値＋`startedAtEstimated`」で表現（ユーザー確認済み）。
 
 ---
 
@@ -274,5 +319,7 @@ UI は常時1行表示、入力で更新（[03 §7](./design-03-drawer.md)）。
 - TC-PAY-01, 02, 03, 05（支払いモード・既定支払い）: §2
 - TC-RPL-02（進行中→ドロワー）: §5
 - TC-DDB-03, 07〜10（睡眠・デイリー編集）: §6
-- TC-TLB-05, 06, 07（就寝・FAB 制限）: §6
+- TC-DAC-01〜09（「1日を始める（起床）」フロー・分岐ダイアログ・推定就寝）: §6.4
+- TC-DLY-01, 02（表示日付の21時ルール・範囲編集）: §6.7
+- TC-TLB-05, 06, 07（就寝「1日を終える（就寝）」・FAB 制限）: §6.5, §6.6
 - TC-SUG-01, 02, 03（サジェスト）: §7

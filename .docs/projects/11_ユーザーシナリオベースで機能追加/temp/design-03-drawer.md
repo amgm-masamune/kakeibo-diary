@@ -214,6 +214,8 @@ deleteActivityTracked(id, session): Promise<void>
 
 面積コントラスト（TC-DRW-01）: アクティビティ名・メモは大面積、種類チップ・時刻は小面積、配置イメージは中面積。
 
+> **推定就寝時刻のハイライト**: 編集対象が Sleep で `startedAtEstimated=true`（起床フローで自動入力・[01 §2.1](./design-01-domain-model.md)）の場合、開始時刻フィールドを **オレンジ・ハイライト**（§7 の更新箇所オレンジと同系統トークン）で「推定・要確認」と示す。ユーザーが開始時刻を編集すると `startedAtEstimated=false` でハイライト解除。起床フロー自体はデイリードロワー（[04 §4](./design-04-screens-ui.md)）で扱い、本ドロワーでも Sleep 編集時に同じハイライト規則を適用する。
+
 ---
 
 ## 7. 配置イメージ（TC-AAB-07〜12）
