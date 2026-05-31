@@ -63,7 +63,8 @@ describe("DailyDrawer integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByText("この日の記録はまだありません"));
+    // デイリーが存在するため DailySummary が表示される。日記未入力時の「まだ日記はありません」をタップ。
+    await userEvent.click(await screen.findByText("まだ日記はありません"));
 
     expect(await screen.findByText("起床/就寝を記録")).toBeInTheDocument();
   });

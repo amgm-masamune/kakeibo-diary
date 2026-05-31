@@ -188,13 +188,33 @@ describe("DailyDashboard integration", () => {
     expect(screen.getByText("2行目")).toBeInTheDocument();
   });
 
-  it("TC-DDB-14: 日記/起床/就寝以外のダッシュボード領域をタップするとデイリードロワーが開く", async () => {
+  it("TC-DDB-14（廃止）: ダッシュボード全体タップは無効になっており、日付テキストをタップしてもドロワーは開かない", async () => {
     await seedDailyWithSleep(testDb);
 
     renderWithProviders(<DailyPage />);
 
-    // 日付（大きめ）はダッシュボード領域内の日記/時刻以外の要素。
+    // 日付テキストはタップ可能な要素ではなくなった（【修正】TC-DDB-14廃止）
     await userEvent.click(await screen.findByText(TEST_DATE));
+    expect(screen.queryByText("日記")).not.toBeInTheDocument();
+  });
+
+  it("TC-DDB-13-empty: 日記がない場合、ダッシュボードに『まだ日記はありません』が半透明表示される", async () => {
+    const { daily } = await seedDailyWithSleep(testDb);
+    // body を null に設定
+    await testDb.dailies.update(daily.id, { body: null });
+
+    renderWithProviders(<DailyPage />);
+
+    expect(await screen.findByText("まだ日記はありません")).toBeInTheDocument();
+  });
+
+  it("TC-DDB-13-empty-tap: 『まだ日記はありません』をタップするとデイリードロワーが開く", async () => {
+    const { daily } = await seedDailyWithSleep(testDb);
+    await testDb.dailies.update(daily.id, { body: null });
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByText("まだ日記はありません"));
     expect(await screen.findByText("日記")).toBeInTheDocument();
   });
 });

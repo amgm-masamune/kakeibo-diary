@@ -341,7 +341,7 @@ export function Timeline({
     <div
       ref={containerRef}
       className="relative pr-[18px]"
-      style={{ paddingLeft: HOUR_GUTTER }}
+      style={{ paddingLeft: HOUR_GUTTER, minHeight: "33.333dvh" }}
     >
       {/* 時間ルールオーバーレイ（z-index: 0）*/}
       {showHourRules && <HourRulesOverlay positions={hourPositions} />}

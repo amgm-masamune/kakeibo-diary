@@ -23,7 +23,7 @@ function bodyLines(body: string | null): string[] {
 /**
  * 選択日のサマリーセクション。
  * 日付・曜日・ダイアリー本文・起床就寝時刻・支払い合計を表示する。
- * セクション全体のクリックでデイリードロワーを開く（TC-DDB-14）。
+ * 「日記」「起床・就寝時刻」のテキストエリアのみタップでデイリードロワーを開く（TC-DDB-05, TC-DDB-06）。
  */
 export function DailySummary({
   daily,
@@ -41,11 +41,7 @@ export function DailySummary({
   const sleepTime = daily.endedAt ? formatTime(daily.endedAt) : null;
 
   return (
-    // TC-DDB-14: 全体クリックでドロワーを開く
-    <section
-      className="px-5 pt-2 pb-4 cursor-pointer"
-      onClick={onOpenDailyDrawer}
-    >
+    <section className="px-5 pt-2 pb-4">
       {/* 日付行 */}
       <div className="flex items-end flex-wrap gap-3.5">
         <h2
@@ -68,25 +64,27 @@ export function DailySummary({
         </div>
       </div>
 
-      {/* 本文 — 複数行テキスト（クリックは section から伝播）。 */}
-      {lines.length > 0 && (
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={onOpenDailyDrawer}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") onOpenDailyDrawer();
-          }}
-          className="my-3 text-sm leading-loose text-text-primary text-left w-full bg-transparent border-none p-0 cursor-pointer outline-none"
-        >
-          {lines.map((line, i) => (
+      {/* 本文 — 複数行テキスト。日記がない場合は半透明プレースホルダを表示（TC-DDB-13, 【追加】）。 */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onOpenDailyDrawer}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") onOpenDailyDrawer();
+        }}
+        className="my-3 text-sm leading-loose text-left w-full bg-transparent border-none p-0 cursor-pointer outline-none"
+      >
+        {lines.length > 0 ? (
+          lines.map((line, i) => (
             // 行単位でテキストノードを分割して独立した findByText に対応する（TC-DDB-13）
-            <span key={i} className="block">
+            <span key={i} className="block text-text-primary">
               {line}
             </span>
-          ))}
-        </div>
-      )}
+          ))
+        ) : (
+          <span className="text-text-tertiary opacity-50 italic">まだ日記はありません</span>
+        )}
+      </div>
 
       {/* 起床・就寝・支出割合（クリックでドロワーを開く）。 */}
       <button

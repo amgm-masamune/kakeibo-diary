@@ -21,8 +21,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   args: {
     date: "2026-05-27",
-    onCreate: () => {},
-    onOpenDailyDrawer: () => {},
+    onStartDay: () => {},
   },
 };
 
@@ -30,8 +29,7 @@ export const Default: Story = {
 export const Sunday: Story = {
   args: {
     date: "2026-05-24",
-    onCreate: () => {},
-    onOpenDailyDrawer: () => {},
+    onStartDay: () => {},
   },
 };
 
@@ -39,7 +37,6 @@ export const Sunday: Story = {
 export const Saturday: Story = {
   args: {
     date: "2026-05-30",
-    onCreate: () => {},
-    onOpenDailyDrawer: () => {},
+    onStartDay: () => {},
   },
 };

@@ -4,7 +4,6 @@ import { useAtom, useSetAtom } from "jotai";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { completeActivity } from "@/lib/db/activities";
-import { KindIcon } from "@/components/icons/Icon";
 import { MonthHero } from "@/components/daily/month-hero";
 import { WeekStrip } from "@/components/daily/week-strip";
 import { MonthCalendar } from "@/components/daily/month-calendar";
@@ -325,23 +324,6 @@ export default function DailyPage() {
             />
           )}
 
-          {/* 「1日を始める（起床）」ボタン — デイリーがない場合のみ表示（TC-DAC-01, TC-DAC-03） */}
-          {!data.daily && (
-            <div style={{ borderTop: "1px solid var(--border)", padding: "10px 14px" }}>
-              <button
-                type="button"
-                onClick={() => setStartDayDialogOpen(true)}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold border-none cursor-pointer"
-                style={{
-                  background: "var(--kind-event-wake, #FFB300)",
-                  color: "white",
-                }}
-              >
-                <KindIcon kindId="wake" size={16} />
-                1日を始める（起床）
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -349,7 +331,7 @@ export default function DailyPage() {
       {/* 統合ドロワー表示中はアクティビティカードのテキストが多重マッチするため DOM から除去 */}
       {drawerIntent === null && (
         <div className="px-1 mt-2">
-          {data.allActivities.length > 0 || data.daily?.startKind === "wake" ? (
+          {data.daily || data.allActivities.length > 0 ? (
             <>
               <Timeline
                 activities={data.allActivities}
@@ -378,8 +360,7 @@ export default function DailyPage() {
           ) : (
             <EmptyDay
               date={focusedDate}
-              onCreate={handleCreate}
-              onOpenDailyDrawer={handleOpenDailyDrawer}
+              onStartDay={() => setStartDayDialogOpen(true)}
             />
           )}
         </div>
