@@ -2,6 +2,7 @@
 
 import { clsx } from "clsx";
 import type React from "react";
+import { useState, useEffect } from "react";
 import { IconClose } from "@/components/icons/Icon";
 
 interface BottomSheetProps {
@@ -17,6 +18,13 @@ interface BottomSheetProps {
  * CSS トランジションで translateY アニメーションを行う。
  * open=false のときはオーバーレイの pointer-events を none にして操作を素通りさせる。
  */
+/**
+ * 閉じたあとのアンマウントタイミング（ms）。
+ * --duration-slow のアニメーション完了後にコンテンツを DOM から取り除く。
+ * これにより閉じている BottomSheet のコンテンツがテスト等から検索されなくなる。
+ */
+const UNMOUNT_DELAY_MS = 350;
+
 export function BottomSheet({
   open,
   onClose,
@@ -24,6 +32,18 @@ export function BottomSheet({
   maxHeight = "85dvh",
   children,
 }: BottomSheetProps): React.ReactElement {
+  // アニメーション完了後にアンマウントするためのフラグ
+  const [mounted, setMounted] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+    } else {
+      const t = setTimeout(() => setMounted(false), UNMOUNT_DELAY_MS);
+      return () => clearTimeout(t);
+    }
+  }, [open]);
+
   return (
     <>
       {/* Overlay */}
@@ -99,8 +119,8 @@ export function BottomSheet({
             </div>
           )}
 
-          {/* Content */}
-          <div className="overflow-y-auto flex-1">{children}</div>
+          {/* Content — mounted フラグで閉じたあとにアンマウント */}
+          <div className="overflow-y-auto flex-1">{mounted ? children : null}</div>
         </div>
       </div>
     </>

@@ -22,7 +22,7 @@ function getWeekday(date: string): string {
  * 選択日にアクティビティが存在しないときのプレースホルダーエリア。
  * 新規記録ボタンを提供する。
  */
-export function EmptyDay({ date, onCreate }: EmptyDayProps): React.ReactElement {
+export function EmptyDay({ date, onCreate, onOpenDailyDrawer }: EmptyDayProps): React.ReactElement {
   const weekday = getWeekday(date);
   // "YYYY-MM-DD" → "MM/DD"
   const shortDate = date.slice(5).replace("-", "/");
@@ -42,9 +42,7 @@ export function EmptyDay({ date, onCreate }: EmptyDayProps): React.ReactElement 
         onClick={onOpenDailyDrawer}
         className="block w-full text-sm text-text-secondary mb-5 leading-relaxed bg-transparent border-none p-0 cursor-pointer"
       >
-        この日の記録はまだありません。
-        <br />
-        最初のアクティビティを残してみよう。
+        この日の記録はまだありません
       </button>
 
       <button

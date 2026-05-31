@@ -113,8 +113,12 @@ sequenceDiagram
 
 | テストケース | 主担当ファイル |
 | --- | --- |
-| TC-DDB-01〜06（ダッシュボード） | [04 §1](./design-04-screens-ui.md) |
+| TC-DDB-01〜06（ダッシュボード基本） | [04 §1](./design-04-screens-ui.md) |
+| TC-DDB-12（カレンダー日付切替連動） | [04 §1.6](./design-04-screens-ui.md) |
+| TC-DDB-13（日記複数行テキスト） | [04 §1.5](./design-04-screens-ui.md) |
+| TC-DDB-14（ダッシュボード全体タップ） | [04 §1.4](./design-04-screens-ui.md) |
 | TC-DDB-07〜11（デイリードロワー） | [04 §2](./design-04-screens-ui.md) / [02 §6](./design-02-business-rules.md) |
+| TC-DAC-01〜06（デイリーアクティビティ） | [04 §4](./design-04-screens-ui.md) |
 | TC-TML-01,02（自動スクロール） | [04 §3.1](./design-04-screens-ui.md) |
 | TC-TLB-01〜04（プリセット） | [05](./design-05-activity-presets.md) / [04 §3.2](./design-04-screens-ui.md) |
 | TC-TLB-05,06（就寝ボタン） | [02 §6.5](./design-02-business-rules.md) / [04 §3.2](./design-04-screens-ui.md) |
