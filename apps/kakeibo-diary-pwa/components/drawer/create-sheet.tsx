@@ -10,6 +10,8 @@ import {
   createSheetOpenAtom,
   createSheetDefaultProjectIdAtom,
   createSheetShowOngoingAtom,
+  createSheetDefaultTitleAtom,
+  createSheetDefaultTypeIdAtom,
 } from "@/state/ui";
 import { inferKind } from "@/lib/domain/kind";
 import {
@@ -62,6 +64,8 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
   const [open, setOpen] = useAtom(createSheetOpenAtom);
   const [defaultProjectId] = useAtom(createSheetDefaultProjectIdAtom);
   const [showOngoing] = useAtom(createSheetShowOngoingAtom);
+  const [defaultTitle] = useAtom(createSheetDefaultTitleAtom);
+  const [defaultTypeId] = useAtom(createSheetDefaultTypeIdAtom);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -75,15 +79,15 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
   useEffect(() => {
     if (open) {
       const now = toDatetimeLocalInput(new Date().toISOString());
-      setTitle("");
+      setTitle(defaultTitle || "");
       setBody("");
-      setTypeId(null);
+      setTypeId((defaultTypeId as ActivityTypeId | null) ?? null);
       setImportance("medium");
       setProjectId((defaultProjectId as ProjectId) || "");
       setStartInput(now);
       setEndInput(showOngoing ? "" : "");
     }
-  }, [open, defaultProjectId, showOngoing]);
+  }, [open, defaultProjectId, showOngoing, defaultTitle, defaultTypeId]);
 
   function handleClose(): void {
     setOpen(false);
@@ -115,7 +119,7 @@ export function CreateSheet({ projectsById, activityTypes }: CreateSheetProps): 
   const projects = Array.from(projectsById.values());
 
   return (
-    <BottomSheet open={open} onClose={handleClose} title="アクティビティを追加" maxHeight="88dvh">
+    <BottomSheet open={open} onClose={handleClose} title="記録する" maxHeight="88dvh">
       <div className="px-[18px] pt-2">
         {/* Title input */}
         <label htmlFor="create-sheet-title">

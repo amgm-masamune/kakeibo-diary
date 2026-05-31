@@ -1,6 +1,6 @@
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import type { Activity } from "@/lib/domain/types";
+import type { Activity, ActivityId } from "@/lib/domain/types";
 import { todayYmd } from "@/lib/formatters";
 
 /** デイリーページ上部のカレンダー表示モード。 */
@@ -34,3 +34,19 @@ export const createSheetShowOngoingAtom = atom<boolean>(false);
 
 /** デイリー用ドロワー（日記・睡眠情報の編集）の開閉状態。 */
 export const dailyDrawerOpenAtom = atom<boolean>(false);
+
+/** アクティビティ追加シートのデフォルトタイトル。 */
+export const createSheetDefaultTitleAtom = atom<string>("");
+
+/** アクティビティ追加シートのデフォルトタイプID。 */
+export const createSheetDefaultTypeIdAtom = atom<string | null>(null);
+
+// ====== 新統合ドロワー ======
+
+export type DrawerIntent =
+  | { mode: "edit"; activityId: ActivityId }
+  | { mode: "create"; presetTitle?: string; presetTypeId?: string | null; anchorId?: ActivityId; showAnchorSelect?: boolean }
+  | { mode: "createSleep" };
+
+/** 統合編集ドロワーの表示意図。null = 閉じている。 */
+export const drawerIntentAtom = atom<DrawerIntent | null>(null);

@@ -1,26 +1,34 @@
 import { db } from "@/lib/db";
 import {
+  newActivityPresetId,
   newActivityTypeId,
   newPaymentLabelId,
+  newPaymentMethodId,
   newProjectCategoryId,
 } from "@/lib/domain/ids";
 import type {
+  ActivityPreset,
   ActivityType,
   PaymentLabel,
+  PaymentMethod,
   ProjectCategory,
 } from "@/lib/domain/types";
 
 export async function seedIfEmpty(): Promise<void> {
   const d = db();
-  const [typeCount, catCount, labelCount] = await Promise.all([
+  const [typeCount, catCount, labelCount, methodCount, presetCount] = await Promise.all([
     d.activityTypes.count(),
     d.projectCategories.count(),
     d.paymentLabels.count(),
+    d.paymentMethods.count(),
+    d.activityPresets.count(),
   ]);
 
   if (typeCount === 0) await d.activityTypes.bulkAdd(seedActivityTypes());
   if (catCount === 0) await d.projectCategories.bulkAdd(seedProjectCategories());
   if (labelCount === 0) await d.paymentLabels.bulkAdd(seedPaymentLabels());
+  if (methodCount === 0) await d.paymentMethods.bulkAdd(seedPaymentMethods());
+  if (presetCount === 0) await d.activityPresets.bulkAdd(seedActivityPresets());
 }
 
 function seedActivityTypes(): ActivityType[] {
@@ -62,5 +70,73 @@ function seedPaymentLabels(): PaymentLabel[] {
     { id: newPaymentLabelId(), name: "飲み物代", parentId: null, color: "#A8DBC9", isUserDefined: false },
     { id: newPaymentLabelId(), name: "娯楽", parentId: null, color: "#D9A1C9", isUserDefined: false },
     { id: newPaymentLabelId(), name: "インテリア", parentId: null, color: "#C9B889", isUserDefined: false },
+  ];
+}
+
+function seedPaymentMethods(): PaymentMethod[] {
+  return [
+    { id: newPaymentMethodId(), name: "現金", isUserDefined: false },
+    { id: newPaymentMethodId(), name: "クレジットカード", isUserDefined: false },
+    { id: newPaymentMethodId(), name: "電子マネー", isUserDefined: false },
+    { id: newPaymentMethodId(), name: "口座振替", isUserDefined: false },
+  ];
+}
+
+function seedActivityPresets(): ActivityPreset[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: newActivityPresetId(),
+      name: "コーヒー",
+      title: "コーヒー",
+      typeId: undefined,
+      projectIds: [],
+      isPaymentPreset: true,
+      orderIndex: 0,
+      usageCount: 0,
+      isUserDefined: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: newActivityPresetId(),
+      name: "移動",
+      title: "移動",
+      typeId: undefined,
+      projectIds: [],
+      isPaymentPreset: false,
+      orderIndex: 1,
+      usageCount: 0,
+      isUserDefined: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: newActivityPresetId(),
+      name: "朝食",
+      title: "朝食",
+      typeId: undefined,
+      projectIds: [],
+      defaultDurationMinutes: 30,
+      isPaymentPreset: false,
+      orderIndex: 2,
+      usageCount: 0,
+      isUserDefined: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: newActivityPresetId(),
+      name: "ルーティーン",
+      title: "ルーティーン",
+      typeId: undefined,
+      projectIds: [],
+      isPaymentPreset: false,
+      orderIndex: 3,
+      usageCount: 0,
+      isUserDefined: false,
+      createdAt: now,
+      updatedAt: now,
+    },
   ];
 }

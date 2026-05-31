@@ -67,13 +67,17 @@ describe("Drawer rollback integration", () => {
   it("TC-RBK-03: 新規作成時は初期状態で保存済み、キャンセルで空状態が削除される", async () => {
     await seedDailyWithSleep(testDb);
 
+    // シードで sleepPrev + sleepNext の2件が activities に追加される
+    const seedCount = await testDb.activities.count();
+
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
     await userEvent.click(await screen.findByRole("button", { name: "キャンセル" }));
 
     await waitFor(async () => {
-      expect(await testDb.activities.count()).toBe(0);
+      // キャンセルでドロワーが作成した空のアクティビティが削除され、シード件数に戻る
+      expect(await testDb.activities.count()).toBe(seedCount);
     });
   });
 

@@ -7,6 +7,8 @@ export type ActivityTypeId = string & { readonly __brand: "ActivityTypeId" };
 export type ProjectCategoryId = string & { readonly __brand: "ProjectCategoryId" };
 export type PaymentLabelId = string & { readonly __brand: "PaymentLabelId" };
 export type DailySeparatorId = string & { readonly __brand: "DailySeparatorId" };
+export type PaymentMethodId = string & { readonly __brand: "PaymentMethodId" };
+export type ActivityPresetId = string & { readonly __brand: "ActivityPresetId" };
 
 export type Importance = "low" | "medium" | "high";
 
@@ -20,6 +22,10 @@ export interface Payment {
   appliedFrom: string;
   /** ISO 日付文字列 YYYY-MM-DD */
   appliedUntil: string;
+  /** 支払い方法 ID */
+  methodId?: PaymentMethodId;
+  /** 補足メモ */
+  note?: string;
 }
 
 // ====== Activity ======
@@ -39,6 +45,8 @@ export interface Activity {
   payments: Payment[];
   /** 同一親配下の兄弟要素の順序インデックス（小さいほど先）。 */
   orderIndex: number;
+  /** 就寝開始時刻が推定値かどうか（起床フローで自動作成した場合 true）。 */
+  startedAtEstimated?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +118,10 @@ export interface Daily {
   tagIds: TagId[];
   startBoundary: BoundaryRef;
   endBoundary: BoundaryRef | null;
+  /** 表示開始日 YYYY-MM-DD（21時ルールで翌日になる場合あり） */
+  displayStartDate?: string;
+  /** 表示終了日 YYYY-MM-DD */
+  displayEndDate?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -133,6 +145,33 @@ export interface Tag {
   presetImportance: Importance | null;
   presetTagIds: TagId[];
   presetChildTemplates: ChildTemplate[];
+}
+
+// ====== PaymentMethod ======
+export interface PaymentMethod {
+  id: PaymentMethodId;
+  name: string;
+  parentId?: PaymentMethodId;
+  color?: string;
+  isUserDefined: boolean;
+}
+
+// ====== ActivityPreset ======
+export interface ActivityPreset {
+  id: ActivityPresetId;
+  name: string;
+  title: string;
+  typeId?: ActivityTypeId;
+  projectIds: ProjectId[];
+  importance?: Importance;
+  defaultDurationMinutes?: number;
+  isPaymentPreset: boolean;
+  orderIndex: number;
+  usageCount: number;
+  lastUsedAt?: string;
+  isUserDefined: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ====== Derived / view types ======

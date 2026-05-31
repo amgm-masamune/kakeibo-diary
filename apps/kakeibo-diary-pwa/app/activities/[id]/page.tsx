@@ -134,7 +134,7 @@ export default function ActivityDetailPage() {
 
         {children.length > 0 && (
           <div>
-            <div className="text-caption text-text-secondary mb-1">子アクティビティ</div>
+            <div className="text-caption text-text-secondary mb-1">サブアクティビティ</div>
             <ul className="space-y-1.5">
               {children.map((c) => (
                 <li key={c.id}>

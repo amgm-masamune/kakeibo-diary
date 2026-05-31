@@ -117,10 +117,10 @@ export function ActivityCard({
         {activity.importance === "high" && <ImportancePill level="high" />}
         {ongoing && (
           <span
-            className="ml-auto text-status-warning font-medium"
+            className="ripple ml-auto text-status-warning font-medium"
             style={{ fontSize: 10.5 }}
           >
-            ● 進行中
+            進行中
           </span>
         )}
       </div>

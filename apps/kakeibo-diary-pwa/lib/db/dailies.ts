@@ -1,8 +1,11 @@
 import { db } from "./index";
-import { newDailyId, newDailySeparatorId } from "@/lib/domain/ids";
+import { newActivityId, newDailyId, newDailySeparatorId } from "@/lib/domain/ids";
 import { resolveAllDailies } from "@/lib/domain/daily-boundaries";
+import { initialDisplayDate } from "@/lib/domain/daily-date";
 import type {
   Activity,
+  ActivityId,
+  ActivityTypeId,
   Daily,
   DailyId,
   DailySeparator,
@@ -50,12 +53,15 @@ export async function ensureDailyForWake(sleepActivity: Activity): Promise<Daily
   if (existing) return existing.id;
 
   const now = new Date().toISOString();
+  const displayDate = initialDisplayDate(now);
   const daily: Daily = {
     id: newDailyId(),
     body: null,
     tagIds: [],
     startBoundary: { kind: "wake", refId: sleepActivity.id },
     endBoundary: null,
+    displayStartDate: displayDate,
+    displayEndDate: displayDate,
     createdAt: now,
     updatedAt: now,
   };
@@ -74,6 +80,87 @@ export async function ensureDailyForWake(sleepActivity: Activity): Promise<Daily
   }
 
   return daily.id;
+}
+
+/**
+ * 起床フロー専用のデイリー作成。
+ * displayStartDate/displayEndDate を 21時ルールで初期化する。
+ * 前のデイリーの endBoundary も更新する。
+ */
+export async function createDailyForWakeUp(
+  sleepActivityId: string,
+  now: string,
+): Promise<DailyId> {
+  const displayDate = initialDisplayDate(now);
+  const daily: Daily = {
+    id: newDailyId(),
+    body: null,
+    tagIds: [],
+    startBoundary: { kind: "wake", refId: sleepActivityId as Daily["startBoundary"]["refId"] },
+    endBoundary: null,
+    displayStartDate: displayDate,
+    displayEndDate: displayDate,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await db().dailies.add(daily);
+
+  // 前のデイリーの endBoundary をこの睡眠に紐付ける
+  const prev = await db()
+    .dailies.filter((d) => d.endBoundary === null && d.id !== daily.id)
+    .first();
+  if (prev) {
+    await db().dailies.update(prev.id, {
+      endBoundary: { kind: "wake", refId: sleepActivityId as Daily["startBoundary"]["refId"] },
+      updatedAt: now,
+    });
+  }
+
+  return daily.id;
+}
+
+/**
+ * 起床フロー: 前回の就寝（endedAt===null）を完了させてデイリーを作成する。
+ */
+export async function startDayByWakeUpExistingSleep(
+  sleepId: ActivityId,
+  now: string,
+): Promise<DailyId> {
+  await db().activities.update(sleepId, { endedAt: now, updatedAt: now });
+  return createDailyForWakeUp(sleepId, now);
+}
+
+/**
+ * 起床フロー: 新規睡眠を作成してデイリーを作成する（推定就寝: startedAtEstimated=true）。
+ * 睡眠の startedAt は起床から 6 時間前で設定する。
+ */
+export async function startDayByWakeUpNewSleep(
+  sleepTypeId: ActivityTypeId,
+  now: string,
+): Promise<{ dailyId: DailyId; sleepId: ActivityId }> {
+  const sleepStartedAt = new Date(Date.parse(now) - 6 * 3600 * 1000).toISOString();
+  const sleepId = newActivityId();
+  const sleep: Activity = {
+    id: sleepId,
+    title: "就寝",
+    body: null,
+    startedAt: sleepStartedAt,
+    endedAt: now,
+    typeId: sleepTypeId,
+    importance: "medium",
+    parentId: null,
+    projectIds: [],
+    tagIds: [],
+    payments: [],
+    orderIndex: 0,
+    startedAtEstimated: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db().activities.add(sleep);
+  const dailyId = await createDailyForWakeUp(sleepId, now);
+  return { dailyId, sleepId };
 }
 
 export async function addSeparator(atIso: string, note: string | null): Promise<DailySeparator> {

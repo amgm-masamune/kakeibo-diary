@@ -12,6 +12,10 @@ export interface DailyDrawerProps {
   sleepPrev: Activity | null;
   /** endBoundary.kind=wake のとき: 次の睡眠アクティビティ */
   sleepNext: Activity | null;
+  /** 完了（確定）コールバック — ロールバックしない。オーバーレイ・完了ボタンで呼ばれる。 */
+  onDone?: () => void;
+  /** キャンセル（ロールバック）コールバック（TC-DAC-09） */
+  onClose?: () => void;
 }
 
 /** 睡眠継続時間を "◯時間◯分" 形式で返す。 */
@@ -25,8 +29,18 @@ function sleepDurationLabel(startedAt: string, endedAt: string): string {
   return `${h}時間${m}分`;
 }
 
-export function DailyDrawer({ daily, sleepPrev, sleepNext }: DailyDrawerProps): React.ReactElement | null {
+export function DailyDrawer({ daily, sleepPrev, sleepNext, onDone, onClose }: DailyDrawerProps): React.ReactElement | null {
   const [open, setOpen] = useAtom(dailyDrawerOpenAtom);
+
+  function handleDone(): void {
+    setOpen(false);
+    onDone?.();
+  }
+
+  function handleClose(): void {
+    setOpen(false);
+    onClose?.();
+  }
 
   const hasSleep = daily?.startKind === "wake" && sleepPrev !== null;
 
@@ -60,7 +74,7 @@ export function DailyDrawer({ daily, sleepPrev, sleepNext }: DailyDrawerProps): 
 
   return (
     <>
-      {/* オーバーレイ */}
+      {/* オーバーレイ: クリックで確定（ロールバックしない） */}
       <div
         style={{
           position: "fixed",
@@ -68,7 +82,7 @@ export function DailyDrawer({ daily, sleepPrev, sleepNext }: DailyDrawerProps): 
           background: "rgba(0,0,0,0.4)",
           zIndex: 200,
         }}
-        onClick={() => setOpen(false)}
+        onClick={handleDone}
       />
 
       {/* ドロワー本体 */}
@@ -210,6 +224,45 @@ export function DailyDrawer({ daily, sleepPrev, sleepNext }: DailyDrawerProps): 
             }}
           />
         </section>
+
+        {/* 完了ボタン: 確定して閉じる（ロールバックしない） */}
+        <button
+          type="button"
+          onClick={handleDone}
+          style={{
+            marginTop: 20,
+            width: "100%",
+            padding: "12px",
+            borderRadius: 10,
+            border: "none",
+            background: "var(--accent-500, #3b82f6)",
+            color: "white",
+            fontSize: 14,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          完了
+        </button>
+
+        {/* キャンセルボタン（TC-DAC-09: 起床フロー中断時のロールバック用） */}
+        <button
+          type="button"
+          onClick={handleClose}
+          style={{
+            marginTop: 10,
+            width: "100%",
+            padding: "11px",
+            borderRadius: 10,
+            border: "1px solid #e5e7eb",
+            background: "transparent",
+            color: "var(--text-secondary, #666)",
+            fontSize: 13,
+            cursor: "pointer",
+          }}
+        >
+          キャンセル
+        </button>
       </div>
     </>
   );

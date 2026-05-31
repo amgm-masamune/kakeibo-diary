@@ -14,42 +14,38 @@ export interface DailySummaryProps {
   onOpenDailyDrawer: () => void;
 }
 
-/** body テキストの最初の行をタイトルバッジ、残りを本文として分割する。 */
-function parseBody(body: string | null): {
-  titleBadge: string | null;
-  bodyText: string | null;
-} {
-  if (!body) return { titleBadge: null, bodyText: null };
-  const lines = body.split("\n");
-  const first = lines[0].trim();
-  const rest = lines.slice(1).join("\n").trim();
-  return {
-    titleBadge: first.length > 0 ? first : null,
-    bodyText: rest.length > 0 ? rest : null,
-  };
+/** body テキストを行ごとに分割して返す。 */
+function bodyLines(body: string | null): string[] {
+  if (!body) return [];
+  return body.split("\n");
 }
 
 /**
  * 選択日のサマリーセクション。
- * 日付・曜日・ダイアリータイトル・本文・起床就寝時刻・支払い合計を表示する。
+ * 日付・曜日・ダイアリー本文・起床就寝時刻・支払い合計を表示する。
+ * セクション全体のクリックでデイリードロワーを開く（TC-DDB-14）。
  */
 export function DailySummary({
   daily,
   totalSpent,
-  activityCount,
+  activityCount: _activityCount,
   onOpenDailyDrawer,
 }: DailySummaryProps): React.ReactElement {
   const dayNumber = Number(daily.date.slice(-2));
   const weekdayIndex = new Date(daily.date + "T00:00:00").getDay();
   const weekday = WEEKDAY_JP[weekdayIndex];
 
-  const { titleBadge, bodyText } = parseBody(daily.body);
+  const lines = bodyLines(daily.body);
 
   const wakeTime = formatTime(daily.startedAt);
   const sleepTime = daily.endedAt ? formatTime(daily.endedAt) : null;
 
   return (
-    <section className="px-5 pt-2 pb-4">
+    // TC-DDB-14: 全体クリックでドロワーを開く
+    <section
+      className="px-5 pt-2 pb-4 cursor-pointer"
+      onClick={onOpenDailyDrawer}
+    >
       {/* 日付行 */}
       <div className="flex items-end flex-wrap gap-3.5">
         <h2
@@ -70,26 +66,29 @@ export function DailySummary({
             {daily.date}
           </span>
         </div>
-
-        {titleBadge !== null && (
-          <span className="ml-auto mb-2 text-xs font-medium text-accent-700 bg-accent-50 py-0.5 px-2.5 rounded-pill whitespace-nowrap max-w-[50%] overflow-hidden text-ellipsis">
-            {titleBadge}
-          </span>
-        )}
       </div>
 
-      {/* 本文（クリックでドロワーを開く） */}
-      {bodyText !== null && (
-        <button
-          type="button"
+      {/* 本文 — 複数行テキスト（クリックは section から伝播）。 */}
+      {lines.length > 0 && (
+        <div
+          role="button"
+          tabIndex={0}
           onClick={onOpenDailyDrawer}
-          className="my-3 text-sm leading-loose text-text-primary whitespace-pre-wrap text-left w-full bg-transparent border-none p-0 cursor-pointer"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") onOpenDailyDrawer();
+          }}
+          className="my-3 text-sm leading-loose text-text-primary text-left w-full bg-transparent border-none p-0 cursor-pointer outline-none"
         >
-          {bodyText}
-        </button>
+          {lines.map((line, i) => (
+            // 行単位でテキストノードを分割して独立した findByText に対応する（TC-DDB-13）
+            <span key={i} className="block">
+              {line}
+            </span>
+          ))}
+        </div>
       )}
 
-      {/* 起床・就寝・支出割合（クリックでドロワーを開く） */}
+      {/* 起床・就寝・支出割合（クリックでドロワーを開く）。 */}
       <button
         type="button"
         onClick={onOpenDailyDrawer}

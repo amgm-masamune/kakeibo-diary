@@ -60,12 +60,24 @@ describe("Timeline footer integration", () => {
     expect(await screen.findByDisplayValue("コーヒー")).toBeInTheDocument();
   });
 
-  it("TC-TLB-05: タイムライン最下部に『就寝』ボタンが表示される", async () => {
+  it("TC-TLB-05: タイムライン最下部に『1日を終える（就寝）』ボタンが表示される", async () => {
     await seedDailyWithSleep(testDb);
 
     renderWithProviders(<DailyPage />);
 
-    expect(await screen.findByRole("button", { name: "就寝" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "1日を終える（就寝）" }),
+    ).toBeInTheDocument();
+  });
+
+  it("TC-TLB-06: 『1日を終える（就寝）』ボタンで就寝アクティビティ作成ダイアログが表示される", async () => {
+    await seedDailyWithSleep(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "1日を終える（就寝）" }));
+    // 就寝種類固定で作成ドロワーが開く（名前に就寝が入る）
+    expect(await screen.findByDisplayValue("就寝")).toBeInTheDocument();
   });
 
   it("TC-TLB-07: プラスボタンからは就寝/起床の作成ができない", async () => {

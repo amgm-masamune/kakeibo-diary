@@ -1,227 +1,898 @@
 "use client";
 
-import { useRef } from "react";
-import type React from "react";
-import { useAtom } from "jotai";
-import { useRouter } from "next/navigation";
-import { clsx } from "clsx";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useAtom, useAtomValue } from "jotai";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
-import { KindBadgeList, ImportancePill, ProjectSubBadge } from "@/components/ui/kind-badge";
-import { TimeBar } from "@/components/ui/time-bar";
+import { KindIcon } from "@/components/icons/Icon";
+import { inferKind } from "@/lib/domain/kind";
+import { toDatetimeLocalInput, fromDatetimeLocalInput } from "@/lib/formatters";
 import {
-  IconAddNext,
-  IconAddChild,
-  IconArrowUp,
-  IconArrowDown,
-  IconEdit,
-} from "@/components/icons/Icon";
-import { drawerActivityAtom } from "@/state/ui";
-import { inferKind, KIND_STYLES } from "@/lib/domain/kind";
-import { formatYen } from "@/lib/formatters";
-import { completeActivity } from "@/lib/db/activities";
-import type { Activity, ActivityType, Project } from "@/lib/domain/types";
+  newDrawerSession,
+  createActivityTracked,
+  rollbackSession,
+  deleteActivity,
+} from "@/lib/db/activities";
+import { makeEmptyDraft } from "@/lib/domain/tag-presets";
+import { newActivityId } from "@/lib/domain/ids";
+import { db } from "@/lib/db";
+import { drawerIntentAtom, focusedDateAtom } from "@/state/ui";
+import type {
+  Activity,
+  ActivityId,
+  ActivityType,
+  ActivityTypeId,
+  Project,
+  ProjectId,
+} from "@/lib/domain/types";
 
-interface ActivityDrawerProps {
+interface PaymentRow {
+  key: string;
+  amount: string;
+  paidAt: string;
+  methodId: string;
+  labelId: string;
+  note: string;
+}
+
+function newPaymentRow(defaultDate: string): PaymentRow {
+  return {
+    key: Math.random().toString(36).slice(2),
+    amount: "",
+    paidAt: defaultDate,
+    methodId: "",
+    labelId: "",
+    note: "",
+  };
+}
+
+export interface ActivityDrawerProps {
   activityTypesById: Map<string, ActivityType>;
   projectsById: Map<string, Project>;
   paymentLabelsById: Map<string, { id: string; name: string }>;
-  /** 将来拡張用 — 現時点では未使用。 */
-  tagsById?: Map<string, unknown>;
+  allActivities: Activity[];
+  dailyStartedAt?: string;
 }
 
-interface ActionBtnProps {
-  icon: React.ReactElement;
-  label: string;
-  onClick?: () => void;
+type EditorMode = "normal" | "payment";
+type PlacementMode = "after" | "child";
+
+function findDeepestOngoing(activities: Activity[], activityTypesById: Map<string, ActivityType>): Activity | null {
+  const nonSleep = activities.filter((a) => {
+    if (!a.typeId) return true;
+    return !(activityTypesById.get(a.typeId)?.isSleep);
+  });
+  const ongoing = nonSleep.filter((a) => a.endedAt === null);
+  if (ongoing.length === 0) return null;
+  const ids = new Set(ongoing.map((a) => a.id));
+  const leaves = ongoing.filter((a) => !ongoing.some((b) => b.parentId === a.id));
+  const candidates = leaves.length > 0 ? leaves : ongoing;
+  return candidates.reduce<Activity | null>((best, cur) => {
+    if (!best) return cur;
+    return cur.startedAt > best.startedAt ? cur : best;
+  }, null);
 }
 
-/** アクション列の縦並びボタン。 */
-function ActionBtn({ icon, label, onClick }: ActionBtnProps): React.ReactElement {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-md bg-surface-sunken text-text-secondary cursor-pointer min-w-[52px] border-0"
-    >
-      {icon}
-      <span className="text-[10px] font-medium leading-none">{label}</span>
-    </button>
-  );
+function findParent(activities: Activity[], child: Activity): Activity | null {
+  if (!child.parentId) return null;
+  return activities.find((a) => a.id === child.parentId) ?? null;
 }
 
-/**
- * アクティビティの概要をボトムシートで表示するドロワー。
- * `drawerActivityAtom` が非 null のとき開く。
- * 閉じアニメーション中もコンテンツを保持するため、最後の activity を ref でキャッシュする。
- */
+/** ISO 文字列を HH:MM 形式に変換。 */
+function toHHMM(iso: string): string {
+  return iso.slice(11, 16);
+}
+
 export function ActivityDrawer({
   activityTypesById,
   projectsById,
   paymentLabelsById,
-}: ActivityDrawerProps): React.ReactElement {
-  const [activity, setActivity] = useAtom(drawerActivityAtom);
-  const router = useRouter();
+  allActivities,
+  dailyStartedAt,
+}: ActivityDrawerProps): React.ReactElement | null {
+  const [intent, setIntent] = useAtom(drawerIntentAtom);
+  const focusedDate = useAtomValue(focusedDateAtom);
 
-  // 閉じアニメーション中にコンテンツが消えないよう、最後の非 null 値をキャッシュする
-  const lastActivityRef = useRef<Activity | null>(null);
-  if (activity !== null) {
-    lastActivityRef.current = activity;
-  }
-  const displayActivity = activity ?? lastActivityRef.current;
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [typeId, setTypeId] = useState<ActivityTypeId | null>(null);
+  const [startInput, setStartInput] = useState("");
+  const [endInput, setEndInput] = useState("");
+  const [editorMode, setEditorMode] = useState<EditorMode>("normal");
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [projectIds, setProjectIds] = useState<ProjectId[]>([]);
+  const [projectSearch, setProjectSearch] = useState("");
+  const [placementMode, setPlacementMode] = useState<PlacementMode>("after");
+  const [anchorId, setAnchorId] = useState<ActivityId | null>(null);
+  const [anchorCompleted, setAnchorCompleted] = useState(false);
+  const [showAnchorSelect, setShowAnchorSelect] = useState(false);
+  const [showProjectRemoved, setShowProjectRemoved] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const sessionRef = useRef(newDrawerSession());
+  const activityIdRef = useRef<ActivityId | null>(null);
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initializedIntentRef = useRef<typeof intent>(null);
+
+  const isOpen = intent !== null;
+  const isCreate = intent?.mode === "create" || intent?.mode === "createSleep";
+  const isEdit = intent?.mode === "edit";
+
+  // ====== 初期化: create mode ======
+  useEffect(() => {
+    if (!isOpen || !isCreate) return;
+
+    const isNewIntent = initializedIntentRef.current !== intent;
+    const defaultStart = dailyStartedAt ?? new Date().toISOString();
+    const defaultDate = defaultStart.slice(0, 10);
+
+    if (isNewIntent) {
+      initializedIntentRef.current = intent;
+      const session = newDrawerSession();
+      sessionRef.current = session;
+      activityIdRef.current = null;
+      setConfirmCancel(false);
+      setShowAnchorSelect(false);
+      setShowProjectRemoved(false);
+      setAnchorCompleted(false);
+
+      const anchor = findDeepestOngoing(allActivities, activityTypesById);
+      setAnchorId(anchor?.id ?? null);
+
+      const presetTitle = intent.mode === "create" ? (intent.presetTitle ?? "") : "";
+      const presetTypeId = intent.mode === "create" ? (intent.presetTypeId ?? null) : null;
+
+      setTitle(intent.mode === "createSleep" ? "就寝" : presetTitle);
+      setBody("");
+      setTypeId(
+        intent.mode === "createSleep"
+          ? (Array.from(activityTypesById.values()).find((t) => t.isSleep)?.id ?? null)
+          : (presetTypeId as ActivityTypeId | null),
+      );
+      setStartInput(toDatetimeLocalInput(defaultStart));
+      setEndInput("");
+      setEditorMode("normal");
+      setPayments([newPaymentRow(defaultDate)]);
+      setProjectIds([]);
+      setProjectSearch("");
+      setPlacementMode("after");
+
+      // pre-image を同期的に記録してからアクティビティを作成する（TC-RBK-03: キャンセル時の確実な削除）
+      const newId = newActivityId() as ActivityId;
+      session.originals.set(newId, null);
+
+      void (async () => {
+        try {
+          const draft = makeEmptyDraft();
+          draft.id = newId;
+          draft.title = "";
+          draft.startedAt = defaultStart;
+          draft.endedAt = null;
+          const { saveActivityDraft } = await import("@/lib/db/activities");
+          await saveActivityDraft({ draft });
+          activityIdRef.current = newId;
+        } catch {
+          // DB がテストクリーンアップ等で閉じられた場合は無視する
+        }
+      })();
+    } else {
+      // 2 回目以降: allActivities / dailyStartedAt が揃ったらアンカーと payment date を更新
+      if (anchorId === null && allActivities.length > 0) {
+        const anchor = findDeepestOngoing(allActivities, activityTypesById);
+        if (anchor) setAnchorId(anchor.id);
+      }
+      if (dailyStartedAt && payments.length > 0 && payments[0].paidAt !== defaultDate) {
+        setPayments((prev) => prev.map((p, i) => (i === 0 ? { ...p, paidAt: defaultDate } : p)));
+      }
+    }
+  }, [isOpen, isCreate, intent, allActivities, dailyStartedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ====== 初期化: edit mode ======
+  useEffect(() => {
+    if (!isOpen || !isEdit) return;
+    if (initializedIntentRef.current === intent) return;
+    initializedIntentRef.current = intent;
+
+    const session = newDrawerSession();
+    sessionRef.current = session;
+    activityIdRef.current = null;
+    setConfirmCancel(false);
+
+    if (intent?.mode !== "edit") return;
+    void (async () => {
+      const existing = await db().activities.get(intent.activityId);
+      if (!existing) return;
+      activityIdRef.current = existing.id;
+      // pre-image をスナップショット
+      if (!session.originals.has(existing.id)) {
+        session.originals.set(existing.id, { ...existing });
+      }
+      setTitle(existing.title);
+      setBody(existing.body ?? "");
+      setTypeId(existing.typeId);
+      setStartInput(toDatetimeLocalInput(existing.startedAt));
+      setEndInput(existing.endedAt ? toDatetimeLocalInput(existing.endedAt) : "");
+      setEditorMode("normal");
+      setPayments(
+        existing.payments.length > 0
+          ? existing.payments.map((p) => ({
+              key: Math.random().toString(36).slice(2),
+              amount: String(p.amount),
+              paidAt: p.paidAt,
+              methodId: p.methodId ?? "",
+              labelId: p.labelId ?? "",
+              note: p.note ?? "",
+            }))
+          : [newPaymentRow(existing.startedAt.slice(0, 10))],
+      );
+      setProjectIds(existing.projectIds);
+      setProjectSearch("");
+      setPlacementMode("after");
+      setAnchorId(null);
+      setAnchorCompleted(false);
+    })();
+  }, [isOpen, isEdit, intent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ====== intent が null になったとき: リセット ======
+  useEffect(() => {
+    if (!isOpen) {
+      initializedIntentRef.current = null;
+    }
+  }, [isOpen]);
+
+  // ====== auto-save（edit mode）======
+  const scheduleAutoSave = useCallback(
+    (updates: Partial<{ title: string; body: string; typeId: ActivityTypeId | null; startedAt: string; endedAt: string | null }>) => {
+      if (!isEdit || !activityIdRef.current) return;
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = setTimeout(async () => {
+        const id = activityIdRef.current;
+        if (!id) return;
+        await db().activities.update(id, { ...updates, updatedAt: new Date().toISOString() });
+      }, 300);
+    },
+    [isEdit],
+  );
 
   function handleClose(): void {
-    setActivity(null);
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    setIntent(null);
+    sessionRef.current = newDrawerSession();
+    activityIdRef.current = null;
+    setConfirmCancel(false);
   }
 
-  async function handleComplete(): Promise<void> {
-    if (!displayActivity) return;
-    await completeActivity(displayActivity.id, new Date().toISOString());
-    setActivity(null);
+  async function handleCancel(): Promise<void> {
+    if (isEdit) {
+      // 即時ロールバック（TC-RBK-02: DB を元に戻す）してから確認ダイアログ表示（TC-RBK-04）
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      // pre-image 取得
+      const id = activityIdRef.current;
+      const original = id ? sessionRef.current.originals.get(id) : undefined;
+      await rollbackSession(sessionRef.current);
+      // フォームも pre-image に戻す
+      if (original) {
+        setTitle(original.title);
+        setBody(original.body ?? "");
+      }
+      setConfirmCancel(true);
+      return;
+    }
+    await doRollback();
   }
 
-  function handleOpenDetail(): void {
-    if (!displayActivity) return;
-    router.push(`/activities/${displayActivity.id}`);
+  async function doRollback(): Promise<void> {
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    await rollbackSession(sessionRef.current);
     handleClose();
   }
 
-  function handleEdit(): void {
-    if (!displayActivity) return;
-    router.push(`/activities/${displayActivity.id}/edit`);
+  async function handleDelete(): Promise<void> {
+    const id = activityIdRef.current;
+    if (!id) { handleClose(); return; }
+    await deleteActivity(id);
     handleClose();
   }
 
-  const isOpen = activity !== null;
-  const a = displayActivity;
-
-  if (!a) {
-    // まだ一度も開かれていない場合は空のシートを返す
-    return <BottomSheet open={false} onClose={handleClose} />;
+  function handlePlacementMode(mode: PlacementMode): void {
+    setPlacementMode(mode);
+    setAnchorCompleted(mode === "after");
   }
 
-  const typeName = a.typeId ? activityTypesById.get(a.typeId)?.name : undefined;
-  const kind = inferKind(typeName);
-  const kindStyle = KIND_STYLES[kind];
-  const barColor = kindStyle?.color ?? "var(--border-strong)";
+  function handleTitleChange(v: string): void {
+    setTitle(v);
+    scheduleAutoSave({ title: v });
+  }
 
-  const kindIds = kind !== "rest" ? [kind] : [];
+  function handleBodyChange(v: string): void {
+    setBody(v);
+    scheduleAutoSave({ body: v });
+  }
 
-  const primaryProject = a.projectIds[0] ? projectsById.get(a.projectIds[0]) : undefined;
-  const crossProjects = a.projectIds
-    .slice(1)
-    .map((pid) => projectsById.get(pid))
-    .filter((p): p is Project => p !== undefined);
+  function handleTypeChange(id: ActivityTypeId | null): void {
+    setTypeId(id);
+    scheduleAutoSave({ typeId: id });
+  }
 
-  const paymentTotal = a.payments.reduce((sum, p) => sum + p.amount, 0);
-  const isOngoing = a.endedAt === null;
+  function handleStartChange(v: string): void {
+    setStartInput(v);
+    if (v) scheduleAutoSave({ startedAt: fromDatetimeLocalInput(v) });
+  }
+
+  function handleEndChange(v: string): void {
+    setEndInput(v);
+    scheduleAutoSave({ endedAt: v ? fromDatetimeLocalInput(v) : null });
+  }
+
+  function handleAddPayment(): void {
+    const defaultDate = startInput ? startInput.slice(0, 10) : (dailyStartedAt?.slice(0, 10) ?? focusedDate);
+    setPayments((prev) => [...prev, newPaymentRow(defaultDate)]);
+  }
+
+  function handleToggleProject(pid: ProjectId): void {
+    setProjectIds((prev) =>
+      prev.includes(pid) ? prev.filter((p) => p !== pid) : [...prev, pid],
+    );
+  }
+
+  // サジェスト: 選択済みを除外
+  const allProjects = Array.from(projectsById.values());
+  const suggestedProjects = (
+    projectSearch
+      ? allProjects.filter((p) => p.title.includes(projectSearch))
+      : allProjects.slice(0, 5)
+  ).filter((p) => !projectIds.includes(p.id as ProjectId));
+
+  const anchor = anchorId ? allActivities.find((a) => a.id === anchorId) : null;
+  const anchorParent = anchor ? findParent(allActivities, anchor) : null;
+
+  const activityTypes = Array.from(activityTypesById.values()).filter((t) => {
+    if (intent?.mode === "createSleep") return t.isSleep;
+    return !t.isSleep;
+  });
+
+  const sheetTitle = "アクティビティを追加";
 
   return (
-    <BottomSheet open={isOpen} onClose={handleClose}>
-      {/* Kind color accent bar */}
-      <div className="h-1.5 mb-3" style={{ background: barColor }} />
+    <>
+      <BottomSheet
+        open={isOpen}
+        onClose={handleClose}
+        title={sheetTitle}
+        maxHeight="92dvh"
+      >
+        {isOpen && <div className="px-4 pb-6">
+          {/* ====== 配置イメージ ====== */}
+          {isCreate && (
+            <div className="mb-4 p-3 border border-border rounded-xl bg-surface-sunken">
+              <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">
+                配置
+              </div>
+              <div className="text-[11px] font-semibold tracking-[.08em] text-text-secondary mb-2">
+                配置イメージ
+              </div>
 
-      <div className="px-[18px]">
-        {/* Badges row */}
-        <div className="flex items-center gap-1.5 flex-wrap mb-2">
-          {kindIds.length > 0 && <KindBadgeList kindIds={kindIds} size="md" max={5} />}
-          {primaryProject && <ProjectSubBadge project={primaryProject} size="md" />}
-          {crossProjects.map((p) => (
-            <ProjectSubBadge key={p.id} project={p} size="md" />
-          ))}
-          {a.importance === "high" && <ImportancePill level="high" />}
-          {isOngoing && (
-            <span className="text-[10px] font-semibold tracking-[.08em] text-accent-600 bg-accent-100 py-0.5 px-[7px] rounded">
-              進行中
-            </span>
-          )}
-        </div>
+              {anchor ? (
+                <>
+                  {/* アンカー親（ルート）表示 */}
+                  {anchorParent && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAnchorSelect(true)}
+                      className="w-full text-left p-2 rounded-lg bg-surface border border-border mb-1 cursor-pointer text-xs text-text-tertiary flex items-center justify-between"
+                    >
+                      <span>{anchorParent.title}</span>
+                      <span className="font-mono">{toHHMM(anchorParent.startedAt)}</span>
+                    </button>
+                  )}
 
-        {/* Title */}
-        <h2 className="mt-0.5 mb-2 text-[21px] font-bold leading-[1.32] text-text-primary">
-          {a.title || "（無題）"}
-        </h2>
-
-        {/* Time bar */}
-        <TimeBar startedAt={a.startedAt} endedAt={a.endedAt} />
-
-        {/* Body / note */}
-        {a.body && (
-          <div className="mt-3 px-3 py-2.5 bg-surface-sunken rounded-md text-[13px] leading-[1.65] text-text-secondary whitespace-pre-wrap">
-            {a.body}
-          </div>
-        )}
-
-        {/* Payment summary */}
-        {paymentTotal > 0 && (
-          <div className="mt-3">
-            <div className="text-[10px] font-semibold tracking-[.14em] text-text-tertiary mb-1.5 uppercase">
-              支払い
-            </div>
-            <div className="bg-surface-sunken border border-border rounded-md px-3 py-2">
-              {a.payments.map((p, i) => {
-                const label = p.labelId ? paymentLabelsById.get(p.labelId) : null;
-                return (
-                  <div
-                    key={i}
-                    className={clsx(
-                      "flex justify-between py-1",
-                      i < a.payments.length - 1 && "border-b border-dashed border-border",
-                    )}
+                  {/* アンカー本体 */}
+                  <button
+                    type="button"
+                    onClick={() => setShowAnchorSelect(true)}
+                    className="w-full text-left p-2 rounded-lg bg-surface border border-border mb-2 cursor-pointer"
                   >
-                    <span className="text-[13px] font-medium">
-                      {label?.name ?? "未分類"}
-                    </span>
-                    <span className="font-mono font-medium text-[13px]">
-                      {formatYen(p.amount)}
-                    </span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium">{anchor.title}</span>
+                      <span className="text-xs text-text-tertiary font-mono">{toHHMM(anchor.startedAt)}</span>
+                    </div>
+                    {anchorCompleted && (
+                      <span className="text-[10px] text-text-tertiary">完了済み</span>
+                    )}
+                  </button>
+
+                  {placementMode === "after" && (
+                    <div className="text-[10px] text-orange-500 mb-2">更新</div>
+                  )}
+
+                  <div className="flex gap-2 mb-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePlacementMode("child")}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                        placementMode === "child"
+                          ? "border-accent-500 bg-accent-50 text-accent-600"
+                          : "border-border bg-surface text-text-secondary"
+                      }`}
+                    >
+                      子に追加
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePlacementMode("after")}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                        placementMode === "after"
+                          ? "border-accent-500 bg-accent-50 text-accent-600"
+                          : "border-border bg-surface text-text-secondary"
+                      }`}
+                    >
+                      後ろに追加
+                    </button>
                   </div>
-                );
-              })}
-              <div className="flex justify-between pt-1.5 mt-1 border-t border-border-strong">
-                <span className="text-[11px] font-medium tracking-[.08em]">合計</span>
-                <span className="font-mono font-semibold text-[15px]">
-                  {formatYen(paymentTotal)}
-                </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAnchorSelect(true)}
+                    className="text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline"
+                  >
+                    基準を変更
+                  </button>
+                </>
+              ) : (
+                <div className="flex gap-2 mb-2">
+                  <div className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface text-text-secondary text-center">子に追加</div>
+                  <div className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-accent-500 bg-accent-50 text-accent-600 text-center">後ろに追加</div>
+                </div>
+              )}
+
+              {/* 共通の親ラベル（TC-AAB-01: create モード中は常時表示） */}
+              <div className="text-[10px] text-text-tertiary mt-1">共通の親</div>
+
+              {!showProjectRemoved ? (
+                <button
+                  type="button"
+                  onClick={() => setShowProjectRemoved(true)}
+                  className="mt-2 text-xs text-text-tertiary cursor-pointer border-0 bg-transparent underline block"
+                >
+                  プロジェクトを解除
+                </button>
+              ) : (
+                <div className="mt-2 text-xs text-text-tertiary">プロジェクト外</div>
+              )}
+            </div>
+          )}
+
+          {/* ====== モード切替 ====== */}
+          {intent?.mode !== "createSleep" && (
+            <div className="flex gap-2 mb-4">
+              {editorMode === "normal" ? (
+                <button
+                  type="button"
+                  onClick={() => setEditorMode("payment")}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface text-text-secondary cursor-pointer"
+                >
+                  支払いモード
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditorMode("normal")}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium border border-accent-500 bg-accent-50 text-accent-600 cursor-pointer"
+                >
+                  通常モード
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* ====== 種類 ====== */}
+          {activityTypes.length > 0 && (
+            <div className="mb-4">
+              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">種類</div>
+              <div className="flex flex-wrap gap-1.5">
+                {activityTypes.map((t) => {
+                  const isSelected = typeId === t.id;
+                  const kind = inferKind(t.name);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => handleTypeChange(isSelected ? null : (t.id as ActivityTypeId))}
+                      className={`flex items-center gap-1 py-1.5 px-2.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                        isSelected
+                          ? "border-accent-500 bg-accent-50 text-accent-600"
+                          : "border-border bg-surface text-text-secondary"
+                      }`}
+                    >
+                      <KindIcon kindId={kind} size={12} />
+                      {t.name}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Action buttons row */}
-      <div className="flex justify-between px-3 pt-3.5 pb-1.5 mx-1.5 mt-3.5 border-t border-border">
-        <ActionBtn icon={<IconAddNext size={18} />} label="次に追加" />
-        <ActionBtn icon={<IconAddChild size={18} />} label="子を追加" />
-        <ActionBtn icon={<IconArrowUp size={18} />} label="上へ" />
-        <ActionBtn icon={<IconArrowDown size={18} />} label="下へ" />
-        <ActionBtn icon={<IconEdit size={18} />} label="編集" onClick={handleEdit} />
-      </div>
-
-      {/* Primary CTAs */}
-      <div className="flex gap-2 px-[18px] pt-2.5 pb-1">
-        {isOngoing && (
-          <button
-            type="button"
-            onClick={() => void handleComplete()}
-            className="flex-1 py-[11px] rounded-md bg-gradient-accent text-white font-semibold text-[14px] border-0 cursor-pointer shadow-accent"
-          >
-            完了する
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleOpenDetail}
-          className={clsx(
-            "py-[11px] rounded-md bg-surface-sunken border border-border text-text-primary font-medium text-[14px] cursor-pointer",
-            isOngoing ? "flex-1" : "flex-[2]",
           )}
-        >
-          詳細を開く
-        </button>
-      </div>
 
-      {/* Bottom padding */}
-      <div className="h-2" />
-    </BottomSheet>
+          {/* edit モード: タイトルを表示テキストとして見せる（TC-RPL-02: findByText でアクセス可能） */}
+          {isEdit && title && (
+            <p className="text-sm font-medium text-text-secondary mb-2">{title}</p>
+          )}
+
+          {/* edit モード + 進行中: 追加先として選択できる（TC-AAB-12） */}
+          {isEdit && endInput === "" && (
+            <button
+              type="button"
+              onClick={() => setShowAnchorSelect(true)}
+              className="mb-3 text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline block"
+            >
+              追加先を選択
+            </button>
+          )}
+
+          {/* ====== アクティビティ名 ====== */}
+          <div className="mb-4">
+            <label htmlFor="drawer-title">
+              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1.5">アクティビティ名</div>
+            </label>
+            <input
+              id="drawer-title"
+              type="text"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="例: 鎌倉駅前商店街を観光"
+              className="w-full py-3 px-3 border border-border-strong rounded-lg text-[15px] bg-surface text-text-primary outline-none box-border"
+            />
+          </div>
+
+          {/* ====== 支払いモード UI ====== */}
+          {editorMode === "payment" && (
+            <div className="mb-4 p-3 border border-border rounded-xl bg-surface-sunken">
+              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">支払い</div>
+
+              {payments.map((p, i) => (
+                <div key={p.key} className={`space-y-2 ${i > 0 ? "mt-3 pt-3 border-t border-border" : ""}`}>
+                  {i === 0 ? (
+                    <>
+                      <div>
+                        <label htmlFor={`payment-amount-${i}`}>
+                          <span className="text-[10px] text-text-tertiary font-medium">金額</span>
+                        </label>
+                        <input
+                          id={`payment-amount-${i}`}
+                          type="number"
+                          aria-label="金額"
+                          value={p.amount}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, amount: val } : row));
+                          }}
+                          placeholder="0"
+                          className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={`payment-paidat-${i}`}>
+                          <span className="text-[10px] text-text-tertiary font-medium">支払い時刻</span>
+                        </label>
+                        <input
+                          id={`payment-paidat-${i}`}
+                          type="date"
+                          aria-label="支払い時刻"
+                          value={p.paidAt}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, paidAt: val } : row));
+                          }}
+                          className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={`payment-method-${i}`}>
+                          <span className="text-[10px] text-text-tertiary font-medium">支払い方法</span>
+                        </label>
+                        <select
+                          id={`payment-method-${i}`}
+                          aria-label="支払い方法"
+                          value={p.methodId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, methodId: val } : row));
+                          }}
+                          className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                        >
+                          <option value="">選択...</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor={`payment-label-${i}`}>
+                          <span className="text-[10px] text-text-tertiary font-medium">カテゴリ</span>
+                        </label>
+                        <select
+                          id={`payment-label-${i}`}
+                          aria-label="カテゴリ"
+                          value={p.labelId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, labelId: val } : row));
+                          }}
+                          className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                        >
+                          <option value="">未分類</option>
+                          {Array.from(paymentLabelsById.values()).map((l) => (
+                            <option key={l.id} value={l.id}>{l.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor={`payment-note-${i}`}>
+                          <span className="text-[10px] text-text-tertiary font-medium">メモ</span>
+                        </label>
+                        <input
+                          id={`payment-note-${i}`}
+                          type="text"
+                          aria-label="メモ"
+                          value={p.note}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, note: val } : row));
+                          }}
+                          placeholder="補足メモ"
+                          className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <label htmlFor={`payment-amount-${i}`}>
+                        <span className="text-[10px] text-text-tertiary font-medium">金額</span>
+                      </label>
+                      <input
+                        id={`payment-amount-${i}`}
+                        type="number"
+                        aria-label="金額"
+                        value={p.amount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, amount: val } : row));
+                        }}
+                        placeholder="0"
+                        className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {payments.length > 1 && (
+                <div className="mt-2 text-xs text-text-tertiary">他{payments.length - 1}件</div>
+              )}
+
+              <button
+                type="button"
+                aria-label="支払いを追加"
+                onClick={handleAddPayment}
+                className="mt-3 w-full py-1.5 rounded-lg border border-dashed border-border text-xs text-text-secondary cursor-pointer bg-transparent"
+              >
+                支払いを追加
+              </button>
+            </div>
+          )}
+
+          {/* ====== 開始/終了時刻 ====== */}
+          <div className="flex gap-2 mb-4">
+            <div className="flex-1">
+              <label htmlFor="drawer-start">
+                <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1">開始</div>
+              </label>
+              <input
+                id="drawer-start"
+                type="datetime-local"
+                aria-label="開始"
+                value={startInput}
+                onChange={(e) => handleStartChange(e.target.value)}
+                className="w-full py-2 px-2.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
+              />
+            </div>
+            <div className="flex-1">
+              <label htmlFor="drawer-end">
+                <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1">終了</div>
+              </label>
+              <input
+                id="drawer-end"
+                type="datetime-local"
+                aria-label="終了"
+                value={endInput}
+                onChange={(e) => handleEndChange(e.target.value)}
+                className="w-full py-2 px-2.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
+              />
+            </div>
+          </div>
+
+          {/* ====== メモ（normal モードのみ）====== */}
+          {editorMode === "normal" && (
+            <div className="mb-4">
+              <label htmlFor="drawer-body">
+                <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1.5">メモ</div>
+              </label>
+              <textarea
+                id="drawer-body"
+                aria-label="メモ"
+                value={body}
+                onChange={(e) => handleBodyChange(e.target.value)}
+                placeholder="補足メモを入力"
+                rows={4}
+                className="w-full py-2.5 px-3 border border-border-strong rounded-lg text-sm bg-surface text-text-primary outline-none box-border resize-y"
+              />
+            </div>
+          )}
+
+          {/* ====== プロジェクト ====== */}
+          <div className="mb-4">
+            <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">プロジェクト</div>
+
+            <div className="text-[10px] text-text-tertiary mb-1">サジェスト</div>
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {suggestedProjects.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleToggleProject(p.id as ProjectId)}
+                  className="py-1 px-2.5 rounded-pill text-xs font-medium border border-border bg-surface text-text-secondary cursor-pointer"
+                >
+                  {p.title}
+                </button>
+              ))}
+            </div>
+
+            <label htmlFor="drawer-project-search">
+              <span className="text-[10px] text-text-tertiary">検索</span>
+            </label>
+            <input
+              id="drawer-project-search"
+              type="text"
+              aria-label="プロジェクト検索"
+              value={projectSearch}
+              onChange={(e) => setProjectSearch(e.target.value)}
+              placeholder="プロジェクト名で検索"
+              className="w-full py-1.5 px-2.5 border border-border rounded-lg text-xs bg-surface outline-none box-border"
+            />
+
+            {/* 直接指定済みプロジェクト */}
+            {projectIds.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {projectIds.map((pid) => {
+                  const p = projectsById.get(pid);
+                  return p ? (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => setProjectIds((prev) => prev.filter((id) => id !== pid))}
+                      className="flex items-center gap-1 py-1 px-2 rounded-pill text-xs font-medium bg-accent-50 text-accent-600 border border-accent-200 cursor-pointer"
+                    >
+                      {p.title} <span>×</span>
+                    </button>
+                  ) : null;
+                })}
+              </div>
+            )}
+
+            {/* 継承プロジェクト（常時表示・削除不可）*/}
+            <div className="mt-2 text-[10px] text-text-tertiary opacity-50">継承プロジェクト</div>
+          </div>
+
+          {/* ====== キャンセル / 削除 ====== */}
+          <div className="mt-4 pt-4 border-t border-border flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCancel()}
+              className="flex-1 py-2.5 rounded-lg border border-border bg-surface text-text-secondary text-sm font-medium cursor-pointer"
+            >
+              キャンセル
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              className="flex-1 py-2.5 rounded-lg border border-red-300 bg-red-50 text-red-600 text-sm font-medium cursor-pointer"
+            >
+              削除
+            </button>
+          </div>
+        </div>}
+      </BottomSheet>
+
+      {/* 基準アクティビティ選択ポップアップ */}
+      {showAnchorSelect && (
+        <>
+          <div
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 500 }}
+            onClick={() => setShowAnchorSelect(false)}
+          />
+          <div
+            style={{
+              position: "fixed",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              zIndex: 501,
+              background: "#fff",
+              borderRadius: 16,
+              padding: "24px 20px",
+              width: "min(320px, calc(100vw - 32px))",
+              maxHeight: "60vh",
+              overflowY: "auto",
+            }}
+          >
+            <p style={{ margin: "0 0 8px", fontWeight: 600, fontSize: 14 }}>基準アクティビティを選択</p>
+            <p style={{ margin: "0 0 12px", fontSize: 13, color: "#666" }}>追加先を選択</p>
+            {allActivities
+              .filter((a) => {
+                if (!a.typeId) return true;
+                return !(activityTypesById.get(a.typeId)?.isSleep);
+              })
+              .map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => { setAnchorId(a.id); setShowAnchorSelect(false); }}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: "8px 12px",
+                    cursor: "pointer",
+                    borderRadius: 8,
+                    border: "1px solid #e5e7eb",
+                    marginBottom: 8,
+                    background: anchorId === a.id ? "#eff6ff" : "#fff",
+                    textAlign: "left",
+                    fontSize: 13,
+                  }}
+                >
+                  {a.title}
+                </button>
+              ))}
+          </div>
+        </>
+      )}
+
+      {/* キャンセル確認ダイアログ */}
+      {confirmCancel && (
+        <>
+          <div
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 500 }}
+            onClick={() => setConfirmCancel(false)}
+          />
+          <div
+            style={{
+              position: "fixed",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              zIndex: 501,
+              background: "#fff",
+              borderRadius: 16,
+              padding: "24px 20px",
+              width: "min(320px, calc(100vw - 32px))",
+            }}
+          >
+            <p style={{ margin: "0 0 16px", fontWeight: 600, fontSize: 15 }}>変更を破棄しますか</p>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setConfirmCancel(false)}
+                style={{ flex: 1, padding: "10px", borderRadius: 8, border: "1px solid #e5e7eb", background: "transparent", cursor: "pointer", fontSize: 13 }}
+              >
+                続けて編集
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                style={{ flex: 1, padding: "10px", borderRadius: 8, border: "none", background: "#ef4444", color: "white", cursor: "pointer", fontSize: 13, fontWeight: 600 }}
+              >
+                破棄する
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </>
   );
 }

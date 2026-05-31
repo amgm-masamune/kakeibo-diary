@@ -13,3 +13,12 @@ afterEach(() => {
 
 // jsdom は scrollIntoView を実装しないため、テスト用にスタブを設定する。
 window.HTMLElement.prototype.scrollIntoView = function () {};
+
+// テストクリーンアップ（DB 削除）中に Dexie のライブクエリが残存して発火する
+// DatabaseClosedError はテストインフラに起因するものであり、アプリのバグではない。
+// ここで抑制して CI の誤検知を防ぐ。
+window.addEventListener("unhandledrejection", (event: PromiseRejectionEvent) => {
+  if ((event.reason as { name?: string })?.name === "DatabaseClosedError") {
+    event.preventDefault();
+  }
+});

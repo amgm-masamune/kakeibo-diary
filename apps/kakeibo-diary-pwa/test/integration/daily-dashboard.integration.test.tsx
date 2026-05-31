@@ -1,18 +1,25 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { KakeiboDB } from "@/lib/db";
 import { setupTestDb, cleanupTestDb } from "@/test/test-db";
 import DailyPage from "@/app/page";
+import { focusedDateAtom } from "@/state/ui";
 import { renderWithProviders } from "./render";
 import {
   TEST_DATE,
   buildActivity,
   buildActivityType,
+  buildDaily,
   buildPaymentLabel,
   seedDailyWithSleep,
 } from "./fixtures";
-import type { ActivityId, ActivityTypeId, PaymentLabelId } from "@/lib/domain/types";
+import type {
+  ActivityId,
+  ActivityTypeId,
+  DailyId,
+  PaymentLabelId,
+} from "@/lib/domain/types";
 
 let testDb: KakeiboDB;
 
@@ -97,6 +104,97 @@ describe("DailyDashboard integration", () => {
     renderWithProviders(<DailyPage />);
 
     await userEvent.click((await screen.findAllByText("起床"))[0]);
+    expect(await screen.findByText("日記")).toBeInTheDocument();
+  });
+
+  it("TC-DDB-03: 『1日を始める（起床）』で起床フローを経てデイリーが作成され、デイリードロワーが開く", async () => {
+    await testDb.activityTypes.add(
+      buildActivityType({ id: "type-sleep" as ActivityTypeId, name: "就寝", isSleep: true }),
+    );
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
+    // 前回の就寝が無い → 「就寝がありません。作成しますか？」
+    await userEvent.click(await screen.findByRole("button", { name: "作成しない" }));
+
+    expect(await screen.findByText("日記")).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await testDb.dailies.count()).toBe(1);
+    });
+  });
+
+  it("TC-DDB-12: 週カレンダーで別日を選択すると、日記がその日の内容に切り替わる", async () => {
+    const sleepType = buildActivityType({
+      id: "type-sleep" as ActivityTypeId,
+      name: "就寝",
+      isSleep: true,
+    });
+    // A の終了境界 = B の開始境界（1つの睡眠が2つのデイリーを跨ぐ）。
+    const aPrev = buildActivity({
+      id: "a-prev" as ActivityId,
+      typeId: sleepType.id,
+      startedAt: "2026-05-28T00:30:00.000Z",
+      endedAt: "2026-05-28T06:30:00.000Z",
+    });
+    const shared = buildActivity({
+      id: "shared-sleep" as ActivityId,
+      typeId: sleepType.id,
+      startedAt: "2026-05-28T23:30:00.000Z",
+      endedAt: "2026-05-29T06:30:00.000Z",
+    });
+    const bNext = buildActivity({
+      id: "b-next" as ActivityId,
+      typeId: sleepType.id,
+      startedAt: "2026-05-29T23:30:00.000Z",
+      endedAt: null,
+    });
+    const dailyA = buildDaily({
+      id: "daily-a" as DailyId,
+      body: "Aの日記",
+      startBoundary: { kind: "wake", refId: aPrev.id },
+      endBoundary: { kind: "wake", refId: shared.id },
+    });
+    const dailyB = buildDaily({
+      id: "daily-b" as DailyId,
+      body: "Bの日記",
+      startBoundary: { kind: "wake", refId: shared.id },
+      endBoundary: { kind: "wake", refId: bNext.id },
+    });
+
+    await testDb.activityTypes.add(sleepType);
+    await testDb.activities.bulkAdd([aPrev, shared, bNext]);
+    await testDb.dailies.bulkAdd([dailyA, dailyB]);
+
+    // focusedDate の既定はモジュール読込時の実日付になるため、表示日を明示注入する。
+    renderWithProviders(<DailyPage />, {
+      initialValues: [[focusedDateAtom as never, "2026-05-28"]],
+    });
+
+    expect(await screen.findByText("Aの日記")).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole("button", { name: "2026-05-29を選択" }));
+
+    expect(await screen.findByText("Bの日記")).toBeInTheDocument();
+  });
+
+  it("TC-DDB-13: ダッシュボードの日記は複数行のテキストとして表示される", async () => {
+    const { daily } = await seedDailyWithSleep(testDb);
+    await testDb.dailies.update(daily.id, { body: "1行目\n2行目" });
+
+    renderWithProviders(<DailyPage />);
+
+    expect(await screen.findByText("1行目")).toBeInTheDocument();
+    expect(screen.getByText("2行目")).toBeInTheDocument();
+  });
+
+  it("TC-DDB-14: 日記/起床/就寝以外のダッシュボード領域をタップするとデイリードロワーが開く", async () => {
+    await seedDailyWithSleep(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    // 日付（大きめ）はダッシュボード領域内の日記/時刻以外の要素。
+    await userEvent.click(await screen.findByText(TEST_DATE));
     expect(await screen.findByText("日記")).toBeInTheDocument();
   });
 });

@@ -24,7 +24,8 @@ export function formatYen(amount: number): string {
 }
 
 export function todayYmd(): string {
-  const d = new Date();
+  // Date.now() を使うことで vi.setSystemTime による fakeTimers の影響を受ける
+  const d = new Date(Date.now());
   const yyyy = d.getFullYear();
   const mm = (d.getMonth() + 1).toString().padStart(2, "0");
   const dd = d.getDate().toString().padStart(2, "0");

@@ -123,6 +123,8 @@ export function buildDaily(
     tagIds: overrides.tagIds ?? [],
     startBoundary: overrides.startBoundary,
     endBoundary: overrides.endBoundary ?? null,
+    displayStartDate: overrides.displayStartDate,
+    displayEndDate: overrides.displayEndDate,
     createdAt: overrides.createdAt ?? TEST_NOW,
     updatedAt: overrides.updatedAt ?? TEST_NOW,
   };
@@ -163,11 +165,17 @@ export async function seedDailyWithSleep(
     endedAt: null,
   });
 
+  // displayEndDate = todayYmd() とすることで:
+  // - fakeTimers なし のテスト（TC-TLB 等）では今日の日付まで範囲を拡張
+  // - fakeTimers あり のテスト（TC-DDB 等）では偽の今日の日付まで範囲を拡張
+  const { todayYmd } = await import("@/lib/formatters");
   const daily = buildDaily({
     id: dailyId,
     body: "起床メモ\n本文",
     startBoundary: { kind: "wake", refId: sleepPrev.id },
     endBoundary: { kind: "wake", refId: sleepNext.id },
+    displayStartDate: date,
+    displayEndDate: todayYmd(),
   });
 
   await testDb.activityTypes.add(sleepType);

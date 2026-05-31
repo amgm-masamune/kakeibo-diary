@@ -40,7 +40,21 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
   const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
   const daily = useMemo<ResolvedDaily | undefined>(
-    () => dailies.find((d) => d.date === focusedDate) ?? dailies.at(-1),
+    () => {
+      const found = dailies.find((d) => {
+        if (d.displayStartDate && d.displayEndDate) {
+          return d.displayStartDate <= focusedDate && focusedDate <= d.displayEndDate;
+        }
+        // displayStartDate がない場合: d.date または createdAt でマッチを試みる（後方互換）。
+        // d.date は UTC 基準で計算されるため、JST 環境では createdAt の日付（ローカル時刻基準）と
+        // 1日ずれることがある。両方でマッチを試みることで JST/UTC 両環境に対応する。
+        const createdDate = d.createdAt?.slice(0, 10);
+        return d.date === focusedDate || createdDate === focusedDate;
+      });
+      // displayStartDate/displayEndDate が未設定のデイリーで日付がマッチしない場合は
+      // 最後のデイリー（最新）をフォールバックとして使用する（後方互換）。
+      return found ?? dailies.at(-1);
+    },
     [dailies, focusedDate],
   );
 

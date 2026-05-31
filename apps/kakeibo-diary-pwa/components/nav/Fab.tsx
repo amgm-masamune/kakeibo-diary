@@ -6,6 +6,7 @@ import { IconPlus, IconAddNext } from "@/components/icons/Icon";
 import {
   createSheetOpenAtom,
   createSheetShowOngoingAtom,
+  drawerIntentAtom,
 } from "@/state/ui";
 
 interface FabProps {
@@ -26,6 +27,7 @@ interface FabProps {
 export function Fab({ hasData = false, ariaLabel = "記録を追加" }: FabProps): React.ReactElement {
   const setCreateOpen = useSetAtom(createSheetOpenAtom);
   const setShowOngoing = useSetAtom(createSheetShowOngoingAtom);
+  const setDrawerIntent = useSetAtom(drawerIntentAtom);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -34,7 +36,8 @@ export function Fab({ hasData = false, ariaLabel = "記録を追加" }: FabProps
 
   function handleFabClick(): void {
     setShowOngoing(false);
-    setCreateOpen(true);
+    // 新統合ドロワーを create モードで開く
+    setDrawerIntent({ mode: "create" });
   }
 
   function handleContinueClick(): void {

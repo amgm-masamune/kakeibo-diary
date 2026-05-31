@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { KakeiboDB } from "@/lib/db";
 import { setupTestDb, cleanupTestDb } from "@/test/test-db";
@@ -20,6 +20,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  cleanup();
   await cleanupTestDb(testDb);
 });
 
@@ -200,5 +201,15 @@ describe("Activity placement integration", () => {
     expect(await screen.findByText("完了済み")).toBeInTheDocument();
   });
 
-  
+  it("TC-AAB-14: 『基準の子』で作成すると基準アクティビティは未完了のまま", async () => {
+    await seedDailyWithSleep(testDb);
+    await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    await userEvent.click(await screen.findByRole("button", { name: "子に追加" }));
+
+    expect(screen.queryByText("完了済み")).not.toBeInTheDocument();
+  });
 });

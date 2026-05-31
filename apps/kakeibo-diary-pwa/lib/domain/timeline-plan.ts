@@ -48,15 +48,20 @@ export function buildTimelinePlan({
   }
   for (const arr of childrenByParent.values()) arr.sort((x, y) => x.orderIndex - y.orderIndex);
 
-  // 同一プロジェクトが連続するブロックを特定する（プライマリプロジェクトが一致する場合のみ）。
+  // 子アクティビティを持つルートは、継承だけのヘッダーを抑制するため除外する。
+  // 子を持たないルートのみブロックヘッダーを出力する。
+  const hasChildren = (r: Activity) => (childrenByParent.get(r.id) ?? []).length > 0;
+
   type Block = { projectId: ProjectId; start: number; end: number };
   const blocks: Block[] = [];
   let i = 0;
   while (i < roots.length) {
-    const proj = roots[i].projectIds[0];
-    if (proj) {
+    const r = roots[i];
+    const proj = r.projectIds[0];
+    if (proj && !hasChildren(r)) {
+      // 子のいないルートのみブロックを作る
       let j = i + 1;
-      while (j < roots.length && roots[j].projectIds[0] === proj) j++;
+      while (j < roots.length && roots[j].projectIds[0] === proj && !hasChildren(roots[j])) j++;
       if (j - i >= 1) blocks.push({ projectId: proj, start: i, end: j });
       i = j;
     } else {
@@ -102,6 +107,14 @@ export function buildTimelinePlan({
 
   function pushChildren(parent: Activity, depth: number): void {
     for (const c of childrenByParent.get(parent.id) ?? []) {
+      // 子が直接プロジェクトを持ち、かつ親のプロジェクトと異なる場合はヘッダーを出力する（TC-PRJ-05）
+      if (showProjectHeader && c.projectIds[0] && c.projectIds[0] !== parent.projectIds[0]) {
+        plan.push({
+          type: "projectHeader",
+          projectId: c.projectIds[0] as ProjectId,
+          items: [c],
+        });
+      }
       plan.push({ type: "activity", activity: c, depth, isFirstRoot: false, isLastRoot: false });
       pushChildren(c, depth + 1);
     }

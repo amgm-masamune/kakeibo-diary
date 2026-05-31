@@ -2,6 +2,7 @@ import { db } from "./index";
 import type {
   ActivityType,
   PaymentLabel,
+  PaymentMethod,
   Project,
   ProjectCategory,
   Tag,
@@ -42,6 +43,20 @@ export async function saveProject(p: Project): Promise<void> {
 }
 export async function saveTag(t: Tag): Promise<void> {
   await db().tags.put(t);
+}
+
+/**
+ * 支払い方法の一覧を返す。
+ */
+export async function listPaymentMethods(): Promise<PaymentMethod[]> {
+  return db().paymentMethods.orderBy("name").toArray();
+}
+
+/**
+ * 支払い方法を保存（insert or update）する。
+ */
+export async function savePaymentMethod(m: PaymentMethod): Promise<void> {
+  await db().paymentMethods.put(m);
 }
 
 export async function archiveProjectRecursive(rootId: string, archived: boolean): Promise<void> {

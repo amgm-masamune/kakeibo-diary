@@ -184,3 +184,80 @@ export async function reparent(activityId: ActivityId, newParentId: ActivityId |
 }
 
 export type { TimeUpdate };
+
+// ====== DrawerSession (ロールバック用) ======
+
+export interface DrawerSession {
+  /** 書き換え前の Activity スナップショット。null = 開いた時点で存在しなかった（新規作成）。 */
+  originals: Map<string, Activity | null>;
+}
+
+export function newDrawerSession(): DrawerSession {
+  return { originals: new Map() };
+}
+
+/** DrawerSession を通じて Activity を書き込む（pre-image を初回のみ保存）。 */
+export async function saveActivityDraftTracked(
+  input: SaveInput,
+  session: DrawerSession,
+): Promise<ActivityId> {
+  const { draft } = input;
+  const id = (draft.id ?? "") as ActivityId;
+
+  return db().transaction("rw", db().activities, async () => {
+    // pre-image スナップショット（初回のみ）
+    if (id && !session.originals.has(id)) {
+      const existing = await db().activities.get(id as ActivityId);
+      session.originals.set(id, existing ?? null);
+    }
+    return saveActivityDraft(input);
+  });
+}
+
+/** アクティビティを作成し pre-image として null を登録する（新規作成追跡）。 */
+export async function createActivityTracked(
+  input: Omit<SaveInput, "draft"> & { draft: SaveInput["draft"] },
+  session: DrawerSession,
+): Promise<ActivityId> {
+  const id = await saveActivityDraft(input);
+  if (!session.originals.has(id)) {
+    session.originals.set(id, null);
+  }
+  return id;
+}
+
+/** アクティビティを完了させ endedAt を更新する（pre-image を保存）。 */
+export async function completeActivityTracked(
+  id: ActivityId,
+  endedAtIso: string,
+  session: DrawerSession,
+): Promise<void> {
+  if (!session.originals.has(id)) {
+    const existing = await db().activities.get(id);
+    session.originals.set(id, existing ?? null);
+  }
+  await db().activities.update(id, { endedAt: endedAtIso, updatedAt: new Date().toISOString() });
+}
+
+/** アクティビティを削除する（pre-image を保存）。 */
+export async function deleteActivityTracked(id: ActivityId, session: DrawerSession): Promise<void> {
+  if (!session.originals.has(id)) {
+    const existing = await db().activities.get(id);
+    session.originals.set(id, existing ?? null);
+  }
+  await db().activities.delete(id);
+}
+
+/** セッションをロールバックする（pre-image を DB に書き戻す）。 */
+export async function rollbackSession(session: DrawerSession): Promise<void> {
+  await db().transaction("rw", db().activities, async () => {
+    for (const [id, original] of session.originals) {
+      if (original === null) {
+        await db().activities.delete(id as ActivityId);
+      } else {
+        await db().activities.put(original);
+      }
+    }
+  });
+  session.originals.clear();
+}

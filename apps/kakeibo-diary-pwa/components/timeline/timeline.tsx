@@ -41,6 +41,11 @@ export interface TimelineProps {
   showHourRules?: boolean;
   /** 起床/就寝マーカータップ時にデイリードロワーを開くコールバック。 */
   onOpenDailyDrawer?: () => void;
+  /**
+   * DailySummary が別途表示されているとき true にすると就寝マーカーを非表示にする。
+   * DailySummary の「就寝」テキストと重複す���ため findAllByText に干渉しないようにする（TC-DDB-11）。
+   */
+  hideSleepMarker?: boolean;
 }
 
 // ── 型定義 ──────────────────────────────────────────────────────
@@ -195,10 +200,19 @@ export function Timeline({
   onAddSub,
   showHourRules = true,
   onOpenDailyDrawer,
+  hideSleepMarker = false,
 }: TimelineProps): React.ReactElement {
   const effectiveDate = daily?.date ?? dateKey ?? activities[0]?.startedAt.slice(0, 10) ?? "";
   const containerRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
   const [hourPositions, setHourPositions] = useState<HourPosition[]>([]);
+
+  // 未終了のデイリーの場合は最下部へ自動スクロール（TC-TML-01）
+  useLayoutEffect(() => {
+    if (daily?.endedAt === null && bottomRef.current) {
+      bottomRef.current.scrollIntoView({ behavior: "auto", block: "end" });
+    }
+  }, [daily?.endedAt]);
 
   // ルートアクティビティの ID セットを構築
   const allIds = new Set<ActivityId>(activities.map((a) => a.id));
@@ -477,10 +491,13 @@ export function Timeline({
           );
         })}
 
-        {/* 就寝マーカー — Daily レコードがある場合のみ表示 */}
-        {daily?.endedAt && (
+        {/* 就寝マーカー — Daily レコードがある場合のみ表示。DailySummary 表示中は hideSleepMarker で非表示（TC-DDB-11）。 */}
+        {daily?.endedAt && !hideSleepMarker && (
           <EventMarker kind="sleep" time={formatTime(daily.endedAt)} onOpen={onOpenDailyDrawer} />
         )}
+
+        {/* 自動スクロール用センチネル（未終了デイリーの最下部）*/}
+        <div ref={bottomRef} style={{ height: 1 }} />
       </div>
     </div>
   );
