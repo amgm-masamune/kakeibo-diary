@@ -67,7 +67,7 @@ describe("Payment integration", () => {
     expect(screen.getByLabelText("メモ")).toBeInTheDocument();
   });
 
-  it("TC-PAY-05: 支払い時刻のデフォルトがアクティビティ開始時刻である", async () => {
+  it("TC-PAY-05: 支払い時刻のデフォルトがアクティビティ開始時刻（現在時刻）である", async () => {
     await seedDailyWithSleep(testDb);
 
     renderWithProviders(<DailyPage />);
@@ -75,7 +75,8 @@ describe("Payment integration", () => {
     await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
     await userEvent.click(await screen.findByRole("button", { name: "支払いモード" }));
 
-    expect(await screen.findByLabelText("支払い時刻")).toHaveValue("2026-05-28");
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await screen.findByLabelText("支払い時刻")).toHaveValue(today);
   });
 
   it("TC-PAY-06: 支払いは複数指定できるが、意識しないと1つに見える", async () => {

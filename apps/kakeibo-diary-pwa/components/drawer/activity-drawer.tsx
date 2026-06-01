@@ -11,6 +11,7 @@ import {
   createActivityTracked,
   rollbackSession,
   deleteActivity,
+  saveActivityDraft,
 } from "@/lib/db/activities";
 import { makeEmptyDraft } from "@/lib/domain/tag-presets";
 import { newActivityId } from "@/lib/domain/ids";
@@ -21,6 +22,8 @@ import type {
   ActivityId,
   ActivityType,
   ActivityTypeId,
+  PaymentLabelId,
+  PaymentMethodId,
   Project,
   ProjectId,
 } from "@/lib/domain/types";
@@ -122,7 +125,7 @@ export function ActivityDrawer({
     if (!isOpen || !isCreate) return;
 
     const isNewIntent = initializedIntentRef.current !== intent;
-    const defaultStart = dailyStartedAt ?? new Date().toISOString();
+    const defaultStart = new Date().toISOString();
     const defaultDate = defaultStart.slice(0, 10);
 
     if (isNewIntent) {
@@ -255,10 +258,15 @@ export function ActivityDrawer({
 
   function handleClose(): void {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    setIntent(null);
+    const session = sessionRef.current;
     sessionRef.current = newDrawerSession();
     activityIdRef.current = null;
     setConfirmCancel(false);
+    setIntent(null);
+    // create モードで保存前に閉じた場合はドラフトを削除する
+    if (isCreate && session.originals.size > 0) {
+      void rollbackSession(session);
+    }
   }
 
   async function handleCancel(): Promise<void> {
@@ -290,6 +298,43 @@ export function ActivityDrawer({
     const id = activityIdRef.current;
     if (!id) { handleClose(); return; }
     await deleteActivity(id);
+    handleClose();
+  }
+
+  async function handleSave(): Promise<void> {
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    const id = activityIdRef.current;
+    if (!id) { handleClose(); return; }
+
+    const startIso = startInput ? fromDatetimeLocalInput(startInput) : new Date().toISOString();
+    const endIso = endInput ? fromDatetimeLocalInput(endInput) : null;
+    const startDate = startIso.slice(0, 10);
+    const endDate = endIso ? endIso.slice(0, 10) : startDate;
+
+    const draft = makeEmptyDraft();
+    draft.id = id;
+    draft.title = title;
+    draft.body = body || null;
+    draft.typeId = typeId;
+    draft.startedAt = startIso;
+    draft.endedAt = endIso;
+    draft.projectIds = projectIds;
+    draft.payments = payments
+      .filter((p) => p.amount !== "")
+      .map((p) => ({
+        _key: p.key,
+        amount: Number(p.amount),
+        paidAt: p.paidAt,
+        methodId: (p.methodId || undefined) as PaymentMethodId | undefined,
+        labelId: (p.labelId || null) as PaymentLabelId | null,
+        note: p.note || undefined,
+        appliedFrom: startDate,
+        appliedUntil: endDate,
+      }));
+
+    await saveActivityDraft({ draft });
+    // セッションをクリアして handleClose でのロールバックを防ぐ
+    sessionRef.current = newDrawerSession();
     handleClose();
   }
 
@@ -779,7 +824,7 @@ export function ActivityDrawer({
             <div className="mt-2 text-[10px] text-text-tertiary opacity-50">継承プロジェクト</div>
           </div>
 
-          {/* ====== キャンセル / 削除 ====== */}
+          {/* ====== キャンセル / 削除 / 保存 ====== */}
           <div className="mt-4 pt-4 border-t border-border flex gap-2">
             <button
               type="button"
@@ -788,12 +833,21 @@ export function ActivityDrawer({
             >
               キャンセル
             </button>
+            {isEdit && (
+              <button
+                type="button"
+                onClick={() => void handleDelete()}
+                className="flex-1 py-2.5 rounded-lg border border-red-300 bg-red-50 text-red-600 text-sm font-medium cursor-pointer"
+              >
+                削除
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void handleDelete()}
-              className="flex-1 py-2.5 rounded-lg border border-red-300 bg-red-50 text-red-600 text-sm font-medium cursor-pointer"
+              onClick={() => void handleSave()}
+              className="flex-1 py-2.5 rounded-lg border border-accent-500 bg-accent-500 text-white text-sm font-medium cursor-pointer"
             >
-              削除
+              {isCreate ? "追加" : "保存"}
             </button>
           </div>
         </div>}

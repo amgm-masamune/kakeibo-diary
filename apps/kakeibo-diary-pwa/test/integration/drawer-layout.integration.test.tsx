@@ -125,7 +125,7 @@ describe("Activity drawer layout integration", () => {
     expect(await screen.findByText("プロジェクト")).toBeInTheDocument();
   });
 
-  it("TC-DRW-11: キャンセル/削除ボタンが区切りを持って表示される", async () => {
+  it("TC-DRW-11: create モードはキャンセル/追加ボタンが表示され削除ボタンは非表示", async () => {
     await seedDailyWithSleep(testDb);
 
     renderWithProviders(<DailyPage />);
@@ -133,6 +133,7 @@ describe("Activity drawer layout integration", () => {
     await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
 
     expect(await screen.findByRole("button", { name: "キャンセル" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "削除" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "追加" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "削除" })).not.toBeInTheDocument();
   });
 });
