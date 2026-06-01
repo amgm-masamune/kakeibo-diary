@@ -312,55 +312,53 @@ export default function DailyPage() {
           />
         )}
 
-        {/* DailySummaryエリア — 常時表示（TC-DDB-02: デイリーなしでも「この日の記録はまだありません」） */}
-        {/* CreateSheet が開いているとき非表示（TC-TLB-07: 「就寝」等のテキストを DOM から排除）。 */}
+        {/* ダッシュボードエリア — デイリーあり: DailySummary / なし: EmptyDay（TC-DDB-01, TC-DDB-02） */}
+        {/* CreateSheet・ドロワーが開いているとき非表示（TC-TLB-07）。 */}
+        {/* isLoaded が false の間（DB ロード中）は非表示（起床テキストの早期出現を防ぐ）。 */}
         <div style={{ borderTop: "1px solid var(--border)" }}>
-          {!createSheetOpen && !drawerIntent && data.daily && (
-            <DailySummary
-              daily={data.daily}
-              totalSpent={dailyTotalSpent}
-              activityCount={data.allActivities.length}
-              onOpenDailyDrawer={handleOpenDailyDrawer}
-            />
+          {!createSheetOpen && !drawerIntent && data.isLoaded && (
+            data.daily ? (
+              <DailySummary
+                daily={data.daily}
+                totalSpent={dailyTotalSpent}
+                activityCount={data.allActivities.length}
+                onOpenDailyDrawer={handleOpenDailyDrawer}
+              />
+            ) : (
+              <EmptyDay
+                date={focusedDate}
+                onStartDay={() => setStartDayDialogOpen(true)}
+              />
+            )
           )}
-
         </div>
       </div>
 
-      {/* タイムライン or エンプティステート */}
+      {/* タイムライン — デイリーまたはアクティビティが存在する場合のみ表示 */}
       {/* 統合ドロワー表示中はアクティビティカードのテキストが多重マッチするため DOM から除去 */}
-      {drawerIntent === null && (
+      {drawerIntent === null && (data.daily || data.allActivities.length > 0) && (
         <div className="px-1 mt-2">
-          {data.daily || data.allActivities.length > 0 ? (
-            <>
-              <Timeline
-                activities={data.allActivities}
-                daily={data.daily}
-                dateKey={focusedDate}
-                activityTypesById={data.activityTypesById}
-                projectsById={data.projectsById}
-                paymentLabelsById={labelsById}
-                onSelectActivity={(activity) => {
-                  setDrawerIntent({ mode: "edit", activityId: activity.id });
-                }}
-                onOpenDailyDrawer={handleOpenDailyDrawer}
-                hideSleepMarker={!!data.daily}
-              />
-              {/* タイムラインフッター（TC-TLB-01〜06） */}
-              {data.daily && !createSheetOpen && (
-                <TimelineFooter
-                  presets={topPresets}
-                  sleepTypeId={sleepTypeId}
-                  onPresetTap={(p) => void handlePresetTap(p)}
-                  onAddPreset={() => setAddPresetOpen(true)}
-                  onEndDay={handleEndDay}
-                />
-              )}
-            </>
-          ) : (
-            <EmptyDay
-              date={focusedDate}
-              onStartDay={() => setStartDayDialogOpen(true)}
+          <Timeline
+            activities={data.allActivities}
+            daily={data.daily}
+            dateKey={focusedDate}
+            activityTypesById={data.activityTypesById}
+            projectsById={data.projectsById}
+            paymentLabelsById={labelsById}
+            onSelectActivity={(activity) => {
+              setDrawerIntent({ mode: "edit", activityId: activity.id });
+            }}
+            onOpenDailyDrawer={handleOpenDailyDrawer}
+            hideSleepMarker={!!data.daily}
+          />
+          {/* タイムラインフッター（TC-TLB-01〜06） */}
+          {data.daily && !createSheetOpen && (
+            <TimelineFooter
+              presets={topPresets}
+              sleepTypeId={sleepTypeId}
+              onPresetTap={(p) => void handlePresetTap(p)}
+              onAddPreset={() => setAddPresetOpen(true)}
+              onEndDay={handleEndDay}
             />
           )}
         </div>

@@ -14,6 +14,8 @@ import type {
 export interface DailyDataset {
   /** 現在フォーカス中の解決済みデイリー（未記録の場合は undefined）。 */
   daily: ResolvedDaily | undefined;
+  /** DB クエリが完了したかどうか。false の間は daily=undefined がロード中を意味する。 */
+  isLoaded: boolean;
   /** すべてのデイリー（カレンダーのドット表示・日付ピッカー用）。 */
   allDailies: ResolvedDaily[];
   /** `daily` 内に含まれるルートレベルのアクティビティ。 */
@@ -31,7 +33,8 @@ export interface DailyDataset {
  * タイムラインの唯一の読み取りエントリポイント。書き込みは lib/db に集約する。
  */
 export function useDailyDataset(focusedDate: string): DailyDataset {
-  const dailies = useLiveQuery(() => listResolvedDailies(), []) ?? [];
+  const rawDailies = useLiveQuery(() => listResolvedDailies(), []);
+  const dailies = rawDailies ?? [];
   const allActivities = useLiveQuery(() => db().activities.orderBy("startedAt").toArray(), []) ?? [];
   const types = useLiveQuery(() => db().activityTypes.toArray(), []) ?? [];
   const projects = useLiveQuery(() => db().projects.toArray(), []) ?? [];
@@ -89,6 +92,7 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
 
   return {
     daily,
+    isLoaded: rawDailies !== undefined,
     allDailies: dailies,
     rootActivities,
     childrenByParent,

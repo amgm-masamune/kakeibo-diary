@@ -27,7 +27,7 @@ describe("DailyPage integration", () => {
       </Provider>
     );
 
-    expect(screen.getByText("この日の記録はまだありません")).toBeInTheDocument();
+    expect(await screen.findByText("この日の記録はまだありません")).toBeInTheDocument();
 
     const sheetTitle = screen.getByText("アクティビティを追加");
     expect(sheetTitle).not.toBeVisible();

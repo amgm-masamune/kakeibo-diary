@@ -45,10 +45,10 @@ describe("DailyDashboard integration", () => {
     expect(screen.getAllByText("就寝")).not.toHaveLength(0);
   });
 
-  it("TC-DDB-02: デイリーがない場合、ダッシュボード内に『この日の記録はまだありません』が表示される", () => {
+  it("TC-DDB-02: デイリーがない場合、ダッシュボード内に『この日の記録はまだありません』が表示される", async () => {
     renderWithProviders(<DailyPage />);
 
-    expect(screen.getByText("この日の記録はまだありません")).toBeInTheDocument();
+    expect(await screen.findByText("この日の記録はまだありません")).toBeInTheDocument();
   });
 
   it("TC-DDB-04: ダッシュボードに日付・日記・起床/就寝時刻・支出割合が表示される", async () => {
