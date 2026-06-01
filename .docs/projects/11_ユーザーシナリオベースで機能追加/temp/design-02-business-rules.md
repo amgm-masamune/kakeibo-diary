@@ -227,11 +227,14 @@ flowchart TD
   D -->|はい| W1["最後の就寝を起床完了<br/>(endedAt=操作時刻)→新デイリーの startBoundary(wake)"]
   E -->|はい| W1
   E -->|別の就寝から起床| W2["最後の睡眠は別の就寝として残す<br/>新規 Sleep を作成し起床"]
-  B -- "完了/睡眠なし(前回の就寝なし)" --> F["確認: 『前回の1日（{日付}）の就寝がありません。作成しますか？』<br/>[作成する] / [作成しない]"]
-  F -->|作成する| G["前回デイリーの最後に就寝未確定 Sleep を作成<br/>(就寝=起床-6h・startedAtEstimated=true)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
-  F -->|作成しない| H["就寝未確定 Sleep を新規作成<br/>(就寝=起床-6h・startedAtEstimated=true・前回デイリーは触らない)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
+  B -- "完了または睡眠なし(前回の就寝なし)" --> SleepCheck{"Sleep が1件でも存在?"}
+  SleepCheck -- "睡眠なし(初回等)" --> AutoCreate["ダイアログなし: 就寝未確定 Sleep を自動作成<br/>(就寝=起床-6h・startedAtEstimated=true)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
+  SleepCheck -- "完了済みの睡眠が存在" --> F["確認: 『前回の1日（{日付}）の就寝がありません。作成しますか？』<br/>[昨日の睡眠を作成する] / [別の睡眠を作成する]"]
+  F -->|昨日の睡眠を作成する| G["前回デイリーの最後に就寝未確定 Sleep を作成<br/>(就寝=起床-6h・startedAtEstimated=true)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
+  F -->|別の睡眠を作成する| H["就寝未確定 Sleep を新規作成<br/>(就寝=起床-6h・startedAtEstimated=true・前回デイリーは触らない)<br/>その endedAt=操作時刻を新デイリーの startBoundary に"]
   W1 --> Z["新 Daily 作成→デイリードロワーを開く"]
   W2 --> Z
+  AutoCreate --> Z
   G --> Z
   H --> Z
 ```
@@ -243,8 +246,9 @@ flowchart TD
 | 前回の就寝あり・「はい」 | 最後の就寝（最新 Sleep）を `endedAt = 操作時刻` で完了し、新 Daily の `startBoundary = {kind:"wake", refId: その Sleep}` |
 | 前回の就寝あり・「別の就寝から起床」 | 最後の睡眠は別の就寝（時間が空いた就寝）としてそのまま残し、新規 Sleep を作成して起床。**最後の就寝から24時間以内のときはこの選択肢を出さない**（L37） |
 | 前回の就寝あり・「キャンセル」 | 何もしない（L38） |
-| 前回の就寝なし・「作成する」 | **前回デイリーの最後に** 就寝時刻未確定の Sleep を作成（就寝 = 起床の6時間前・`startedAtEstimated=true`）、その `endedAt`（起床 = 操作時刻）を今回デイリーの開始境界にする（L33） |
-| 前回の就寝なし・「作成しない」 | 就寝時刻未確定の Sleep を新規作成（前回デイリーは触らない）、その `endedAt` を今回デイリーの開始境界にする（L34） |
+| 睡眠なし（初回等）・ダイアログなし自動作成 | Sleep が1件も存在しない場合、ダイアログを出さずに就寝未確定 Sleep を自動作成（就寝 = 起床−6h・`startedAtEstimated=true`）し、デイリーを開始する |
+| 前回の就寝なし・「昨日の睡眠を作成する」 | **前回デイリーの最後に** 就寝時刻未確定の Sleep を作成（就寝 = 起床の6時間前・`startedAtEstimated=true`）、その `endedAt`（起床 = 操作時刻）を今回デイリーの開始境界にする |
+| 前回の就寝なし・「別の睡眠を作成する」 | 就寝時刻未確定の Sleep を新規作成（前回デイリーは触らない）、その `endedAt` を今回デイリーの開始境界にする |
 
 - **推定就寝時刻**: 「前回の就寝なし」分岐で作成する Sleep の `startedAt` は **起床（`endedAt`）の6時間前**で暫定自動入力し、`startedAtEstimated=true` を立てる（[01 §2.1](./design-01-domain-model.md)）。ユーザーが就寝時刻を編集すると解除。`startedAt` は常に有効値（必須維持）。
 - 作成された Daily の `displayStartDate`/`displayEndDate` は §6.7 の 21時ルールで初期化。

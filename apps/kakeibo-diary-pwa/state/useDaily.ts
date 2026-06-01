@@ -54,9 +54,7 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
         const createdDate = d.createdAt?.slice(0, 10);
         return d.date === focusedDate || createdDate === focusedDate;
       });
-      // displayStartDate/displayEndDate が未設定のデイリーで日付がマッチしない場合は
-      // 最後のデイリー（最新）をフォールバックとして使用する（後方互換）。
-      return found ?? dailies.at(-1);
+      return found;
     },
     [dailies, focusedDate],
   );

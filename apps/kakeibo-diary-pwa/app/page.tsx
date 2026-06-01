@@ -4,6 +4,7 @@ import { useAtom, useSetAtom } from "jotai";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { completeActivity } from "@/lib/db/activities";
+import { startDayByWakeUpNewSleep } from "@/lib/db/dailies";
 import { MonthHero } from "@/components/daily/month-hero";
 import { WeekStrip } from "@/components/daily/week-strip";
 import { MonthCalendar } from "@/components/daily/month-calendar";
@@ -203,6 +204,24 @@ export default function DailyPage() {
     setCreateSheet(true);
   }
 
+  /**
+   * 「1日を始める（起床）」をタップ。
+   * Sleep が1件も存在しない場合はダイアログを出さず自動作成（TC-DAC-07-auto）。
+   * 睡眠履歴がある場合はダイアログを開く。
+   */
+  async function handleStartDay(): Promise<void> {
+    if (sleepActivitiesAll.length === 0 && sleepTypeId) {
+      const now = new Date().toISOString();
+      const { dailyId, sleepId } = await startDayByWakeUpNewSleep(
+        sleepTypeId as ActivityTypeId,
+        now,
+      );
+      handleStartDayConfirm(dailyId, sleepId);
+    } else {
+      setStartDayDialogOpen(true);
+    }
+  }
+
   /** 起床フロー完了: デイリーと睡眠IDを保持してドロワーを開く（TC-DAC-09: キャンセル時ロールバック用）。 */
   function handleStartDayConfirm(dailyId: string, sleepId?: string): void {
     setPendingDailyId(dailyId);
@@ -327,7 +346,7 @@ export default function DailyPage() {
             ) : (
               <EmptyDay
                 date={focusedDate}
-                onStartDay={() => setStartDayDialogOpen(true)}
+                onStartDay={() => void handleStartDay()}
               />
             )
           )}

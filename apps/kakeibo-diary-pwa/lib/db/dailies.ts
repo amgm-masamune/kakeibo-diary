@@ -163,6 +163,52 @@ export async function startDayByWakeUpNewSleep(
   return { dailyId, sleepId };
 }
 
+/**
+ * 起床フロー「別の睡眠を作成する」: 前回デイリーのendBoundaryを変更せずに新規睡眠を作成してデイリーを開始する。
+ * startDayByWakeUpNewSleep との違い: 前回デイリーのendBoundaryを更新しない。
+ */
+export async function startDayByWakeUpStandaloneSleep(
+  sleepTypeId: ActivityTypeId,
+  now: string,
+): Promise<{ dailyId: DailyId; sleepId: ActivityId }> {
+  const sleepStartedAt = new Date(Date.parse(now) - 6 * 3600 * 1000).toISOString();
+  const sleepId = newActivityId();
+  const sleep: Activity = {
+    id: sleepId,
+    title: "就寝",
+    body: null,
+    startedAt: sleepStartedAt,
+    endedAt: now,
+    typeId: sleepTypeId,
+    importance: "medium",
+    parentId: null,
+    projectIds: [],
+    tagIds: [],
+    payments: [],
+    orderIndex: 0,
+    startedAtEstimated: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db().activities.add(sleep);
+
+  const displayDate = initialDisplayDate(now);
+  const daily: Daily = {
+    id: newDailyId(),
+    body: null,
+    tagIds: [],
+    startBoundary: { kind: "wake", refId: sleepId as Daily["startBoundary"]["refId"] },
+    endBoundary: null,
+    displayStartDate: displayDate,
+    displayEndDate: displayDate,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db().dailies.add(daily);
+
+  return { dailyId: daily.id, sleepId };
+}
+
 export async function addSeparator(atIso: string, note: string | null): Promise<DailySeparator> {
   const sep: DailySeparator = {
     id: newDailySeparatorId(),

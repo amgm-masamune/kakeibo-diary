@@ -1,7 +1,11 @@
 "use client";
 
 import type React from "react";
-import { startDayByWakeUpExistingSleep, startDayByWakeUpNewSleep } from "@/lib/db/dailies";
+import {
+  startDayByWakeUpExistingSleep,
+  startDayByWakeUpNewSleep,
+  startDayByWakeUpStandaloneSleep,
+} from "@/lib/db/dailies";
 import { formatTime } from "@/lib/formatters";
 import { isWithin24h } from "@/lib/domain/sleep-helpers";
 import type { Activity, ActivityTypeId, DailyId } from "@/lib/domain/types";
@@ -9,7 +13,7 @@ import type { Activity, ActivityTypeId, DailyId } from "@/lib/domain/types";
 /** StartDayDialog のプロパティ。 */
 export interface StartDayDialogProps {
   open: boolean;
-  /** 最新の未完了睡眠 */
+  /** 最新の未完了睡眠（null = 前回の就寝なし） */
   latestSleep: Activity | null;
   /** 就寝種類ID */
   sleepTypeId: string | null;
@@ -43,9 +47,18 @@ export function StartDayDialog({
     onConfirm(dailyId as string);
   }
 
-  async function handleConfirmNewSleep(): Promise<void> {
+  async function handleConfirmNewSleepInPrevDaily(): Promise<void> {
     if (!sleepTypeId) return;
     const { dailyId, sleepId } = await startDayByWakeUpNewSleep(sleepTypeId as ActivityTypeId, now);
+    onConfirm(dailyId as string, sleepId as string);
+  }
+
+  async function handleConfirmStandaloneSleep(): Promise<void> {
+    if (!sleepTypeId) return;
+    const { dailyId, sleepId } = await startDayByWakeUpStandaloneSleep(
+      sleepTypeId as ActivityTypeId,
+      now,
+    );
     onConfirm(dailyId as string, sleepId as string);
   }
 
@@ -84,12 +97,13 @@ export function StartDayDialog({
             latestSleep={latestSleep}
             within24h={within24h}
             onConfirm={() => void handleConfirmExistingSleep()}
-            onNewSleep={() => void handleConfirmNewSleep()}
+            onNewSleep={() => void handleConfirmStandaloneSleep()}
             onCancel={onCancel}
           />
         ) : (
-          <NoSleepContent
-            onCreateSleep={() => void handleConfirmNewSleep()}
+          <CompletedSleepContent
+            onCreateInPrevDaily={() => void handleConfirmNewSleepInPrevDaily()}
+            onCreateAlone={() => void handleConfirmStandaloneSleep()}
             onCancel={onCancel}
           />
         )}
@@ -151,13 +165,18 @@ function OngoingSleepContent({
   );
 }
 
-interface NoSleepContentProps {
-  onCreateSleep: () => void;
+interface CompletedSleepContentProps {
+  onCreateInPrevDaily: () => void;
+  onCreateAlone: () => void;
   onCancel: () => void;
 }
 
-/** 就寝がない（完了済み or なし）場合のコンテンツ。 */
-function NoSleepContent({ onCreateSleep, onCancel }: NoSleepContentProps): React.ReactElement {
+/** 就寝が完了済み（前回の就寝なし）場合のコンテンツ。 */
+function CompletedSleepContent({
+  onCreateInPrevDaily,
+  onCreateAlone,
+  onCancel,
+}: CompletedSleepContentProps): React.ReactElement {
   return (
     <>
       <p style={{ margin: "0 0 20px", fontSize: 15, lineHeight: 1.6 }}>
@@ -166,10 +185,17 @@ function NoSleepContent({ onCreateSleep, onCancel }: NoSleepContentProps): React
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <button
           type="button"
-          onClick={onCreateSleep}
+          onClick={onCreateInPrevDaily}
+          style={primaryButtonStyle}
+        >
+          昨日の睡眠を作成する
+        </button>
+        <button
+          type="button"
+          onClick={onCreateAlone}
           style={secondaryButtonStyle}
         >
-          作成しない
+          別の睡眠を作成する
         </button>
         <button
           type="button"
