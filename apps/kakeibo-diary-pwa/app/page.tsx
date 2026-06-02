@@ -29,7 +29,7 @@ import {
   focusedDateAtom,
   dailyDrawerOpenAtom,
 } from "@/state/ui";
-import { todayYmd } from "@/lib/formatters";
+import { todayYmd, localYmd } from "@/lib/formatters";
 import { sumAmounts } from "@/lib/domain/payment-aggregation";
 import { findOngoingSleep } from "@/lib/domain/sleep-helpers";
 import type { WeekDay } from "@/components/daily/week-strip";
@@ -140,7 +140,7 @@ export default function DailyPage() {
   const dotsByDate = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const a of allActivitiesRaw) {
-      const ymd = a.startedAt.slice(0, 10);
+      const ymd = localYmd(a.startedAt);
       if (!m.has(ymd)) m.set(ymd, []);
       for (const pid of a.projectIds) {
         const p = data.projectsById.get(pid);
@@ -176,14 +176,14 @@ export default function DailyPage() {
   const monthPrefix = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
 
   const monthActivityCount = useMemo(
-    () => allActivitiesRaw.filter((a) => a.startedAt.startsWith(monthPrefix)).length,
+    () => allActivitiesRaw.filter((a) => localYmd(a.startedAt).startsWith(monthPrefix)).length,
     [allActivitiesRaw, monthPrefix],
   );
 
   const monthTotalSpent = useMemo(
     () =>
       allActivitiesRaw
-        .filter((a) => a.startedAt.startsWith(monthPrefix))
+        .filter((a) => localYmd(a.startedAt).startsWith(monthPrefix))
         .reduce((s, a) => s + sumAmounts(a.payments), 0),
     [allActivitiesRaw, monthPrefix],
   );

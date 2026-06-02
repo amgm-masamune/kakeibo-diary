@@ -69,6 +69,15 @@ export function formatTimeOfDay(iso: string, dayStart: string | null = null): st
   return `${hOffset.toString().padStart(2, "0")}:${m}`;
 }
 
+/**
+ * ISO 日時文字列をローカルタイムゾーンの YYYY-MM-DD に変換する。
+ * `startedAt` 等のUTC ISO文字列を focusedDate（ローカル日付）と比較するために使う。
+ */
+export function localYmd(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 /** `<input type="datetime-local">` 用のローカル ISO 日時文字列を返す。 */
 export function toDatetimeLocalInput(iso: string): string {
   const d = new Date(iso);

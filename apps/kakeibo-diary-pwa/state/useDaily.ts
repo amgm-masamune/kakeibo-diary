@@ -3,6 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo } from "react";
 import { db } from "@/lib/db";
 import { listResolvedDailies } from "@/lib/db/dailies";
+import { localYmd } from "@/lib/formatters";
 import type {
   Activity,
   ActivityId,
@@ -62,7 +63,8 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
   const inDaily = useMemo(() => {
     if (!daily) {
       // Daily レコードが存在しない場合は focusedDate 当日のアクティビティのみ返す
-      return allActivities.filter((a) => a.startedAt.startsWith(focusedDate));
+      // startedAt は UTC ISO 文字列のため、ローカル日付に変換して比較する
+      return allActivities.filter((a) => localYmd(a.startedAt) === focusedDate);
     }
     const end = daily.endedAt ?? new Date().toISOString();
     return allActivities.filter((a) => a.startedAt >= daily.startedAt && a.startedAt < end);
