@@ -1,3 +1,0 @@
-@/c:/Users/masam/projects/mine/kakeibo-diary/apps/kakeibo-diary-pwa/test/e2e/daily-create.spec.ts 
-このテストは「作成できる」と言っておきながらDBにデータが登録され、画面の準備が完了する（デイリードロワーを閉じる）ところまで行っていない。
-実際の画面を確認しながら、完了までのフローを追加していって。
