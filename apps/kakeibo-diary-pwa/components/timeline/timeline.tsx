@@ -196,7 +196,10 @@ export function Timeline({
     const children = childrenByParentId.get(parentId) ?? [];
     if (children.length === 0) return null;
     return (
-      <div className="flex flex-col gap-1 mt-2" style={{ paddingLeft: CHILD_INDENT }}>
+      <div
+        className="flex flex-col gap-1 mt-2 rounded-lg border-l-2 border-border bg-surface-sunken/60 py-1.5 pr-1.5"
+        style={{ paddingLeft: CHILD_INDENT }}
+      >
         {children.map((child) => {
           const childType = child.typeId
             ? activityTypesById.get(child.typeId)
@@ -243,18 +246,29 @@ export function Timeline({
         {/* ブロック一覧 */}
         {blocks.map((block, blockIndex) => {
           if (block.kind === "event") {
-            const isWakeEvent = (() => {
-              const type = block.activity.typeId
-                ? activityTypesById.get(block.activity.typeId)
-                : undefined;
-              return type?.isSleep === false;
-            })();
+            const sleepActivity = block.activity;
+            const sleepType = sleepActivity.typeId
+              ? activityTypesById.get(sleepActivity.typeId)
+              : undefined;
+            const isWakeEvent = sleepType?.isSleep === false;
             return (
-              <EventMarker
-                key={block.activity.id}
-                kind={isWakeEvent ? "wake" : "sleep"}
-                time={formatTime(block.activity.startedAt)}
-              />
+              <React.Fragment key={sleepActivity.id}>
+                {/* 境界マーカー（起床/就寝） */}
+                <EventMarker
+                  kind={isWakeEvent ? "wake" : "sleep"}
+                  time={formatTime(sleepActivity.startedAt)}
+                />
+                {/* 睡眠アクティビティ自体もカードとして表示（タップで編集可能・要望対応） */}
+                <div className="flex flex-col gap-1.5" style={{ paddingLeft: CARD_LEFT }}>
+                  <ActivityCard
+                    activity={sleepActivity}
+                    type={sleepType}
+                    crossProjects={[]}
+                    showImportance
+                    onOpen={() => onSelectActivity(sleepActivity)}
+                  />
+                </div>
+              </React.Fragment>
             );
           }
 

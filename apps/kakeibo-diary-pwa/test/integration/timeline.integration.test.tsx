@@ -206,4 +206,34 @@ describe("Timeline ネスト表示（要件: 親アクティビティのカー�
     expect(screen.getByText("プロジェクトなし活動")).toBeInTheDocument();
     expect(screen.queryByText("未分類")).not.toBeInTheDocument();
   });
+
+  it("TC-NEW-05: 範囲内の睡眠アクティビティが、就寝マーカーに加えてカードとしても表示される", () => {
+    const sleepType = buildActivityType({ id: "type-sleep" as ActivityTypeId, name: "就寝", isSleep: true });
+    const sleep = buildActivity({
+      id: "slp-1" as ActivityId,
+      title: "夜の睡眠",
+      startedAt: `${TEST_DATE}T22:00:00.000Z`,
+      endedAt: null,
+      typeId: sleepType.id,
+    });
+
+    render(
+      <Timeline
+        activities={[sleep]}
+        daily={buildResolvedDaily({ endedAt: null, date: TEST_DATE })}
+        dateKey={TEST_DATE}
+        activityTypesById={new Map([[sleepType.id, sleepType]])}
+        projectsById={new Map()}
+        paymentLabelsById={new Map()}
+        onSelectActivity={() => undefined}
+      />,
+    );
+
+    // 就寝マーカー（EventMarker の「就寝」ラベル）が表示される
+    expect(screen.getByText("就寝")).toBeInTheDocument();
+    // 睡眠アクティビティのカード（タイトル）も表示される
+    const sleepTitle = screen.getByText("夜の睡眠");
+    expect(sleepTitle).toBeInTheDocument();
+    expect(sleepTitle.closest('[role="button"]')).not.toBeNull();
+  });
 });
