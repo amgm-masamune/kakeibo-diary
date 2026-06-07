@@ -173,6 +173,17 @@
 - [x] `components/drawer/placement-preview.tsx`: 配置イメージ（名前/時刻のみ・浮き表示・子ありマーク・最近プロジェクト・2つの+・オレンジ点滅）→ TC-AAB-04,07,08,09,10,11
 - [x] 祖先プロジェクト半透明・削除不可 → TC-AAB-06
 
+## E13. 作成の2系統（＋ボタン / 続けて追加）（design-03§2.5 / requirements staged L195-208）
+依存: E5, E6
+
+- [x] `state/ui.ts`: `DrawerIntent.create` に `continueFromLast?: boolean` を追加（§2.5.1）→ TC-ACR-03,04
+- [x] `components/nav/Fab.tsx`: 「続けて記録」→「続けて追加」に改称し `continueFromLast:true` で新統合ドロワーを開くよう変更。レガシー `createSheetOpenAtom`/`createSheetShowOngoingAtom` 依存を解除（§2.5.2）→ TC-ACR-01,03
+- [x] `components/drawer/activity-drawer.tsx`: `shouldAutoAnchor` ロジック（`continueFromLast===true` または `hasPreset` のときのみ anchor 自動選択。＋ボタンは anchor 自動選択なし）→ TC-ACR-01,03
+- [x] `components/drawer/activity-drawer.tsx`: no-anchor 表示に「基準を選択」ボタン追加（§2.5.1）→ TC-ACR-01
+- [x] `components/drawer/activity-drawer.tsx`: `handleSave` で anchor＋placementMode から parentId 導出・after 時に基準完了（§2.5.3）→ TC-ACR-02,04
+- [x] 【指摘修正 2026-06-07】ドロワー要素の並びを要件順（名前→支払いモード+種類→時刻→配置イメージ→メモ）へ。アクティビティ名を最上部の大見出しに、`placementSection` を時刻の下へ移動（design-03 §6 図も更新）
+- [x] 【指摘修正 2026-06-07】タイムラインが子を1階層しか描画せず孫以降が消える不具合を修正（`components/timeline/timeline.tsx` の `renderDescendants` で再帰描画）。「続けて追加」が最深基準を取るため数回操作で新規が孫階層になり「追加できない／表示されない」と見えていた。回帰テスト追加（timeline.integration「孫も再帰表示」）
+
 ## E7. 支払い（design-02§2 / design-03§8）
 依存: E0, E5
 
@@ -295,6 +306,15 @@
 | TC-AAB-12 | 追加先タップで選択ポップアップ | [x] | E6 |
 | TC-AAB-13 | 「後ろ」で作成→基準が完了 | [x] | E6 |
 | TC-AAB-14 | 「子」で作成→基準は未完了のまま | [x] | E6 |
+
+## 作成の2系統（TC-ACR）
+
+| TC | 概要 | 状態 | 担当 |
+|---|---|---|---|
+| TC-ACR-01 | ＋ボタン開幕時 anchor 自動選択なし（「基準を選択」表示） | [x] | E13 |
+| TC-ACR-02 | ＋ボタン・基準なし保存→ルート（parentId=null）作成、既存未完了は完了しない | [x] | E13 |
+| TC-ACR-03 | 「続けて追加」開幕時 findDeepestOngoing が anchor として自動選択される | [x] | E13 |
+| TC-ACR-04 | 「続けて追加」・後ろで保存→基準完了・新規が兄弟（parentId=anchor.parentId）で作成 | [x] | E13 |
 
 ## シンプル・コントラストのあるドロワー（TC-DRW）
 

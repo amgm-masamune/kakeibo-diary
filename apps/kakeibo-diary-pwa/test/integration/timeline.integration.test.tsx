@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { Timeline } from "@/components/timeline/timeline";
 import type {
   ActivityId,
@@ -92,5 +92,53 @@ describe("Timeline auto scroll", () => {
 
     expect(scrollSpy).not.toHaveBeenCalled();
     scrollSpy.mockRestore();
+  });
+});
+
+describe("Timeline ネスト表示（要件: 親アクティビティのカードの中に表示）", () => {
+  it("孫（子の子）アクティビティも再帰的にタイムラインへ表示される", () => {
+    const type = buildActivityType({ id: "type-n" as ActivityTypeId, name: "作業" });
+    const root = buildActivity({
+      id: "n-root" as ActivityId,
+      title: "ルート活動",
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: null,
+      typeId: type.id,
+    });
+    const child = buildActivity({
+      id: "n-child" as ActivityId,
+      title: "子活動",
+      startedAt: `${TEST_DATE}T08:10:00.000Z`,
+      endedAt: null,
+      typeId: type.id,
+      parentId: root.id,
+      orderIndex: 0,
+    });
+    const grandchild = buildActivity({
+      id: "n-grand" as ActivityId,
+      title: "孫活動",
+      startedAt: `${TEST_DATE}T08:20:00.000Z`,
+      endedAt: null,
+      typeId: type.id,
+      parentId: child.id,
+      orderIndex: 0,
+    });
+
+    render(
+      <Timeline
+        activities={[root, child, grandchild]}
+        daily={buildResolvedDaily({ endedAt: null, date: TEST_DATE })}
+        dateKey={TEST_DATE}
+        activityTypesById={new Map([[type.id, type]])}
+        projectsById={new Map()}
+        paymentLabelsById={new Map()}
+        onSelectActivity={() => undefined}
+      />,
+    );
+
+    // 以前は1階層しか描画されず孫が消えていた。再帰描画で3階層すべて表示される。
+    expect(screen.getByText("ルート活動")).toBeInTheDocument();
+    expect(screen.getByText("子活動")).toBeInTheDocument();
+    expect(screen.getByText("孫活動")).toBeInTheDocument();
   });
 });

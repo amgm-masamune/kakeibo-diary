@@ -46,6 +46,47 @@ export const drawerIntentAtom = atom<DrawerIntent | null>(null);  // null = 閉
 
 ---
 
+## 2.5 作成の2系統（＋ボタン / 続けて追加）（要件 staged L195-205・【追加】）
+
+新規作成の入口は **2系統**。違いは「基準アクティビティ（anchor）を自動選択するか」のみ。
+
+| 入口 | intent | 開幕時の anchor | 保存（既定 after）の結果 |
+| --- | --- | --- | --- |
+| **＋ボタン**（FAB） | `{ mode:"create" }` | **自動選択しない**（`anchorId = null`） | 基準未選択のまま保存 → **親なし（ルート）**を現在時刻で作成。前アクティビティの完了なし（Q1: ルートとして作成） |
+| **続けて追加** | `{ mode:"create", continueFromLast:true }` | **`defaultAnchor`＝findDeepestOngoing**（未完了で最も子孫。[02 §3.2](./design-02-business-rules.md)）を自動選択 | 既定 after → 基準を完了し、その後ろに兄弟として作成（L106 / [02 §3.4](./design-02-business-rules.md)） |
+| プリセット | `{ mode:"create", presetTitle, presetTypeId }` | 既存どおり auto-anchor を維持（[05 §…](./design-05-activity-presets.md)） | 同上 |
+
+> **Q&A（2026-06-07 ユーザー確認）**: (1) ＋で基準未選択のまま保存＝**ルート作成**。(2) 続けて追加の「最後のアクティビティ」＝既存 `defaultAnchor`（findDeepestOngoing）。(3) staged のドロワー構成リストは**要約**でプロジェクト/支払い等は削除しない。
+
+### 2.5.1 intent 拡張（`state/ui.ts`）
+
+`create` に `continueFromLast?: boolean` を追加。drawer 開幕で **auto-anchor するか**を以下で判定:
+
+```
+shouldAutoAnchor = (intent.continueFromLast === true) || hasPreset(intent)
+anchorId 初期値 = shouldAutoAnchor ? findDeepestOngoing(...)?.id ?? null : null
+```
+
+- 「2 回目以降（allActivities ロード後）の anchor 再計算」も **`shouldAutoAnchor` のときのみ**行う（＋ボタンは後追いでも anchor を付けない）。
+- ＋ボタンの no-anchor 表示では、配置イメージに **「基準を選択」ボタン**を出し、`showAnchorSelect` ポップアップから任意に基準を選べるようにする（要件「前のアクティビティを基準に指定できる」L107）。
+
+### 2.5.2 続けて追加ボタンの結線（`components/nav/Fab.tsx`）
+
+旧「続けて記録」ボタンは **レガシー `CreateSheet`（`createSheetOpenAtom`）を開いていた**。これを廃し、新統合ドロワーを `{ mode:"create", continueFromLast:true }` で開くよう変更。ラベルは要件語「**続けて追加**」に合わせる。
+
+### 2.5.3 作成保存時の配置永続化（[02 §3.4](./design-02-business-rules.md)）
+
+現状 `handleSave` は `parentId`/基準完了を**永続化していない**（配置 UI が装飾化していた既存ギャップ）。本対応で保存時に anchor＋placementMode から導出して永続化する:
+
+- anchor なし → `parentId = null`（ルート）。完了なし。
+- anchor あり・`after` → `parentId = anchor.parentId`、基準を完了（`endedAt = 新規 startedAt`）。
+- anchor あり・`child` → `parentId = anchor.id`、基準は未完了のまま。
+- `saveActivityDraft` は `assertNoParentCycle`／orderIndex 付与を内包するため再利用。基準完了は既存 `completeActivity` 系を使う。
+
+> **キャンセル整合**: create のキャンセルは保存前に起きる（保存＝閉じる）。基準完了は**保存時**に行うため、キャンセル時は基準は未完了のまま＝追加のロールバック不要（§4.2 の「開幕で完了」案は本実装では採らない）。空ドラフト削除は既存どおり `rollbackSession`。
+
+---
+
 ## 3. 保存タイミング（確定ボタンなし）
 
 要件 L73-77 / TC-RBK-01。
@@ -190,26 +231,25 @@ createSeparatorTracked(input, session): Promise<SeparatorId>
 
 要件 L40-58 / TC-DRW-01〜11。上から順に、面積コントラストを付ける。
 
+> **【並び順の確定（要件 staged L195-200・2026-06-07）】**: ドロワーの要素並びは **名前 → 支払いモード+種類 → 開始/終了時刻 → 配置イメージ → メモ** とする。アクティビティ名を**最上部の大見出し**に置く（配置イメージを最上部に置かない）。プロジェクト選択・支払い詳細・キャンセル/削除/追加ボタンは従来どおり維持する（リストは中核要素の要約）。
+
 ```
 ┌─────────────────────────────────────────┐
 │ [×]                          ← 最上部・閉じる (TC-DRW-02)
 │                                           │
-│ ◇ 配置イメージ（小さめカード）         ← TC-DRW-03, AAB-07〜09
-│   [基準アクティビティ 名 / 時刻]        │
-│     └(+) 子に追加                        │  ← 2つの + (TC-AAB-09)
-│   [(+) ここに自分=追加アクティビティ]   │  ← 浮いた表示 (TC-AAB-08)
-│   〔最も近いプロジェクト〕半透明        │
+│ ■■■ アクティビティ名（大見出し・最上部）← 面積大 (TC-DRW-06・大見出し)
 │                                           │
 │ [通常モード | 支払いモード]            ← トグル (TC-DRW-04)
-│                                           │
 │ 種類: [食事][移動][支払い]…            ← TC-DRW-05
 │                                           │
-│ ■■■ アクティビティ名（大きく）        ← 面積大 (TC-DRW-06)
-│                                           │
-│ 金額: ¥_____                            ← payment時のみ (TC-DRW-07)
-│ ─ 支払い詳細（折りたたみ）─            ← TC-PAY 群
+│ 金額: ¥_____  ─ 支払い詳細 ─          ← payment時のみ (TC-DRW-07 / TC-PAY)
 │                                           │
 │ 開始 [__:__]   終了 [__:__]            ← TC-DRW-08
+│                                           │
+│ ◇ 配置イメージ（create時のみ・時刻の下）← TC-DRW-03, AAB-07〜09
+│   [基準アクティビティ 名 / 時刻]        │
+│     [子に追加 | 後ろに追加]             │  ← 2つの + (TC-AAB-09)
+│   基準を変更／基準を選択（未選択時）    │  ← TC-AAB-12 / TC-ACR-01
 │                                           │
 │ メモ:                                    │
 │ ┌───────────────────────────┐  ← 広い (TC-DRW-09)
@@ -220,7 +260,7 @@ createSeparatorTracked(input, session): Promise<SeparatorId>
 │   直接:[旅行 ×]  継承:〔生活〕半透明   │
 │                                           │
 │        （間隔）                          │
-│ [キャンセル]            [削除]          ← 余白を挟む (TC-DRW-11)
+│ [キャンセル]      [削除]      [追加/保存]← 余白を挟む (TC-DRW-11)
 └─────────────────────────────────────────┘
 ```
 
@@ -318,3 +358,4 @@ useDrawerSession(intent): {
 - TC-RBK-01〜06（保存・ロールバック）: §3, §4, §5
 - TC-SUG-01〜03（サジェスト）: §9
 - TC-RPL-02（進行中→ドロワー）: §2
+- TC-ACR-01〜04（作成の2系統 ＋ / 続けて追加）: §2.5

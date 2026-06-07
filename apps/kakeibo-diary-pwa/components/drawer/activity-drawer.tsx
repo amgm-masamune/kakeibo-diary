@@ -12,6 +12,7 @@ import {
   rollbackSession,
   deleteActivity,
   saveActivityDraft,
+  completeActivity,
 } from "@/lib/db/activities";
 import { makeEmptyDraft } from "@/lib/domain/tag-presets";
 import { newActivityId } from "@/lib/domain/ids";
@@ -138,11 +139,14 @@ export function ActivityDrawer({
       setShowProjectRemoved(false);
       setAnchorCompleted(false);
 
-      const anchor = findDeepestOngoing(allActivities, activityTypesById);
-      setAnchorId(anchor?.id ?? null);
-
       const presetTitle = intent.mode === "create" ? (intent.presetTitle ?? "") : "";
       const presetTypeId = intent.mode === "create" ? (intent.presetTypeId ?? null) : null;
+      const hasPreset = Boolean(presetTitle || presetTypeId);
+      // shouldAutoAnchor: 「続けて追加」または プリセット起動の場合のみ anchor を自動選択する（§2.5.1）
+      const shouldAutoAnchor = (intent.mode === "create" && intent.continueFromLast === true) || hasPreset;
+
+      const anchor = shouldAutoAnchor ? findDeepestOngoing(allActivities, activityTypesById) : null;
+      setAnchorId(anchor?.id ?? null);
 
       setTitle(intent.mode === "createSleep" ? "就寝" : presetTitle);
       setBody("");
@@ -179,7 +183,13 @@ export function ActivityDrawer({
       })();
     } else {
       // 2 回目以降: allActivities / dailyStartedAt が揃ったらアンカーと payment date を更新
-      if (anchorId === null && allActivities.length > 0) {
+      // shouldAutoAnchor のときのみ anchor を後追いで付ける（＋ボタンでは後追いでも付けない）
+      const presetTitle = intent?.mode === "create" ? (intent.presetTitle ?? "") : "";
+      const presetTypeId = intent?.mode === "create" ? (intent.presetTypeId ?? null) : null;
+      const hasPreset = Boolean(presetTitle || presetTypeId);
+      const shouldAutoAnchor = (intent?.mode === "create" && intent.continueFromLast === true) || hasPreset;
+
+      if (shouldAutoAnchor && anchorId === null && allActivities.length > 0) {
         const anchor = findDeepestOngoing(allActivities, activityTypesById);
         if (anchor) setAnchorId(anchor.id);
       }
@@ -332,6 +342,23 @@ export function ActivityDrawer({
         appliedUntil: endDate,
       }));
 
+    // 配置永続化: anchor と placementMode から parentId を導出する（§2.5.3）
+    if (isCreate && anchor) {
+      if (placementMode === "after") {
+        // 後ろに追加: anchor の兄弟として作成（parentId = anchor.parentId）
+        draft.parentId = anchor.parentId;
+        // 基準を完了する（endedAt = 新規の startedAt）
+        await completeActivity(anchor.id, startIso);
+      } else {
+        // 子に追加: anchor の子として作成（parentId = anchor.id）
+        draft.parentId = anchor.id;
+        // 基準は未完了のまま（何もしない）
+      }
+    } else if (isCreate && !anchor) {
+      // anchor なし: ルートとして作成（parentId = null）
+      draft.parentId = null;
+    }
+
     await saveActivityDraft({ draft });
     // セッションをクリアして handleClose でのロールバックを防ぐ
     sessionRef.current = newDrawerSession();
@@ -395,6 +422,117 @@ export function ActivityDrawer({
     return !t.isSleep;
   });
 
+  // 配置イメージ（要件の並び: 名前→支払いモード+種類→時刻→配置→メモ。時刻フィールドの下に描画する）
+  const placementSection = isCreate ? (
+    <div className="mb-4 p-3 border border-border rounded-xl bg-surface-sunken">
+      <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">
+        配置
+      </div>
+      <div className="text-[11px] font-semibold tracking-[.08em] text-text-secondary mb-2">
+        配置イメージ
+      </div>
+
+      {anchor ? (
+        <>
+          {/* アンカー親（ルート）表示 */}
+          {anchorParent && (
+            <button
+              type="button"
+              onClick={() => setShowAnchorSelect(true)}
+              className="w-full text-left p-2 rounded-lg bg-surface border border-border mb-1 cursor-pointer text-xs text-text-tertiary flex items-center justify-between"
+            >
+              <span>{anchorParent.title}</span>
+              <span className="font-mono">{toHHMM(anchorParent.startedAt)}</span>
+            </button>
+          )}
+
+          {/* アンカー本体 */}
+          <button
+            type="button"
+            onClick={() => setShowAnchorSelect(true)}
+            className="w-full text-left p-2 rounded-lg bg-surface border border-border mb-2 cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">{anchor.title}</span>
+              <span className="text-xs text-text-tertiary font-mono">{toHHMM(anchor.startedAt)}</span>
+            </div>
+            {anchorCompleted && (
+              <span className="text-[10px] text-text-tertiary">完了済み</span>
+            )}
+          </button>
+
+          {placementMode === "after" && (
+            <div className="text-[10px] text-orange-500 mb-2">更新</div>
+          )}
+
+          <div className="flex gap-2 mb-2">
+            <button
+              type="button"
+              onClick={() => handlePlacementMode("child")}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                placementMode === "child"
+                  ? "border-accent-500 bg-accent-50 text-accent-600"
+                  : "border-border bg-surface text-text-secondary"
+              }`}
+            >
+              子に追加
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePlacementMode("after")}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                placementMode === "after"
+                  ? "border-accent-500 bg-accent-50 text-accent-600"
+                  : "border-border bg-surface text-text-secondary"
+              }`}
+            >
+              後ろに追加
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAnchorSelect(true)}
+            className="text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline"
+          >
+            基準を変更
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="flex gap-2 mb-2">
+            <div className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface text-text-secondary text-center">子に追加</div>
+            <div className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-accent-500 bg-accent-50 text-accent-600 text-center">後ろに追加</div>
+          </div>
+          {/* 基準未選択時: 任意で基準を選べる（要件「前のアクティビティを基準に指定できる」）*/}
+          <button
+            type="button"
+            onClick={() => setShowAnchorSelect(true)}
+            aria-label="基準を選択"
+            className="text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline"
+          >
+            基準を選択
+          </button>
+        </>
+      )}
+
+      {/* 共通の親ラベル（TC-AAB-01: create モード中は常時表示） */}
+      <div className="text-[10px] text-text-tertiary mt-1">共通の親</div>
+
+      {!showProjectRemoved ? (
+        <button
+          type="button"
+          onClick={() => setShowProjectRemoved(true)}
+          className="mt-2 text-xs text-text-tertiary cursor-pointer border-0 bg-transparent underline block"
+        >
+          プロジェクトを解除
+        </button>
+      ) : (
+        <div className="mt-2 text-xs text-text-tertiary">プロジェクト外</div>
+      )}
+    </div>
+  ) : null;
+
   const sheetTitle = "アクティビティを追加";
 
   return (
@@ -406,105 +544,21 @@ export function ActivityDrawer({
         maxHeight="92dvh"
       >
         {isOpen && <div className="px-4 pb-6">
-          {/* ====== 配置イメージ ====== */}
-          {isCreate && (
-            <div className="mb-4 p-3 border border-border rounded-xl bg-surface-sunken">
-              <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">
-                配置
-              </div>
-              <div className="text-[11px] font-semibold tracking-[.08em] text-text-secondary mb-2">
-                配置イメージ
-              </div>
-
-              {anchor ? (
-                <>
-                  {/* アンカー親（ルート）表示 */}
-                  {anchorParent && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAnchorSelect(true)}
-                      className="w-full text-left p-2 rounded-lg bg-surface border border-border mb-1 cursor-pointer text-xs text-text-tertiary flex items-center justify-between"
-                    >
-                      <span>{anchorParent.title}</span>
-                      <span className="font-mono">{toHHMM(anchorParent.startedAt)}</span>
-                    </button>
-                  )}
-
-                  {/* アンカー本体 */}
-                  <button
-                    type="button"
-                    onClick={() => setShowAnchorSelect(true)}
-                    className="w-full text-left p-2 rounded-lg bg-surface border border-border mb-2 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">{anchor.title}</span>
-                      <span className="text-xs text-text-tertiary font-mono">{toHHMM(anchor.startedAt)}</span>
-                    </div>
-                    {anchorCompleted && (
-                      <span className="text-[10px] text-text-tertiary">完了済み</span>
-                    )}
-                  </button>
-
-                  {placementMode === "after" && (
-                    <div className="text-[10px] text-orange-500 mb-2">更新</div>
-                  )}
-
-                  <div className="flex gap-2 mb-2">
-                    <button
-                      type="button"
-                      onClick={() => handlePlacementMode("child")}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
-                        placementMode === "child"
-                          ? "border-accent-500 bg-accent-50 text-accent-600"
-                          : "border-border bg-surface text-text-secondary"
-                      }`}
-                    >
-                      子に追加
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePlacementMode("after")}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
-                        placementMode === "after"
-                          ? "border-accent-500 bg-accent-50 text-accent-600"
-                          : "border-border bg-surface text-text-secondary"
-                      }`}
-                    >
-                      後ろに追加
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowAnchorSelect(true)}
-                    className="text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline"
-                  >
-                    基準を変更
-                  </button>
-                </>
-              ) : (
-                <div className="flex gap-2 mb-2">
-                  <div className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface text-text-secondary text-center">子に追加</div>
-                  <div className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-accent-500 bg-accent-50 text-accent-600 text-center">後ろに追加</div>
-                </div>
-              )}
-
-              {/* 共通の親ラベル（TC-AAB-01: create モード中は常時表示） */}
-              <div className="text-[10px] text-text-tertiary mt-1">共通の親</div>
-
-              {!showProjectRemoved ? (
-                <button
-                  type="button"
-                  onClick={() => setShowProjectRemoved(true)}
-                  className="mt-2 text-xs text-text-tertiary cursor-pointer border-0 bg-transparent underline block"
-                >
-                  プロジェクトを解除
-                </button>
-              ) : (
-                <div className="mt-2 text-xs text-text-tertiary">プロジェクト外</div>
-              )}
-            </div>
-          )}
+          {/* ====== アクティビティ名（大見出し・最上部）====== */}
+          <div className="mb-5">
+            <label htmlFor="drawer-title">
+              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">アクティビティ名</div>
+            </label>
+            <input
+              id="drawer-title"
+              aria-label="アクティビティ名"
+              type="text"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="例: 鎌倉駅前商店街を観光"
+              className="w-full py-3.5 px-3 border border-border-strong rounded-xl text-xl font-medium bg-surface text-text-primary outline-none box-border"
+            />
+          </div>
 
           {/* ====== モード切替 ====== */}
           {intent?.mode !== "createSleep" && (
@@ -572,22 +626,6 @@ export function ActivityDrawer({
               追加先を選択
             </button>
           )}
-
-          {/* ====== アクティビティ名（大見出し）====== */}
-          <div className="mb-5">
-            <label htmlFor="drawer-title">
-              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">アクティビティ名</div>
-            </label>
-            <input
-              id="drawer-title"
-              aria-label="アクティビティ名"
-              type="text"
-              value={title}
-              onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder="例: 鎌倉駅前商店街を観光"
-              className="w-full py-3.5 px-3 border border-border-strong rounded-xl text-xl font-medium bg-surface text-text-primary outline-none box-border"
-            />
-          </div>
 
           {/* ====== 支払いモード UI ====== */}
           {editorMode === "payment" && (
@@ -752,6 +790,9 @@ export function ActivityDrawer({
               />
             </div>
           </div>
+
+          {/* ====== 配置イメージ（時刻の下に配置）====== */}
+          {placementSection}
 
           {/* ====== メモ（normal モードのみ）====== */}
           {editorMode === "normal" && (

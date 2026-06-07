@@ -236,6 +236,49 @@ export function Timeline({
   // ブロックを構築（ルートアクティビティのみ対象）
   const blocks = buildBlocks(rootActivities, activityTypesById);
 
+  /**
+   * 指定した親の子孫アクティビティを再帰的に描画する。
+   * 子・孫・ひ孫…と何階層でも親カードの内側にネストして表示する
+   * （要件「親アクティビティのカードの中に表示する」）。
+   * 以前は1階層のみ描画していたため、孫以降のアクティビティが
+   * タイムラインに表示されない不具合があった。
+   */
+  function renderDescendants(parentId: ActivityId): React.ReactNode {
+    const children = childrenByParentId.get(parentId) ?? [];
+    if (children.length === 0) return null;
+    return (
+      <div className="flex flex-col gap-1 mt-0.5" style={{ paddingLeft: CHILD_INDENT }}>
+        {children.map((child) => {
+          const childType = child.typeId
+            ? activityTypesById.get(child.typeId)
+            : undefined;
+          const childCrossProjects = child.projectIds
+            .slice(1)
+            .map((pid) => projectsById.get(pid))
+            .filter((p): p is Project => p !== undefined);
+          const childPaymentTotal = (childrenByParentId.get(child.id) ?? []).reduce(
+            (s, c) => s + c.payments.reduce((cs, p) => cs + p.amount, 0),
+            0,
+          );
+          return (
+            <React.Fragment key={child.id}>
+              <ActivityCard
+                activity={child}
+                type={childType}
+                crossProjects={childCrossProjects}
+                showImportance
+                childPaymentTotal={childPaymentTotal}
+                onOpen={() => onSelectActivity(child)}
+              />
+              {/* 孫以降も再帰的に描画する */}
+              {renderDescendants(child.id)}
+            </React.Fragment>
+          );
+        })}
+      </div>
+    );
+  }
+
   // 時間ルールの DOM 位置を計算する
   useLayoutEffect(() => {
     if (!showHourRules || !containerRef.current) return;
@@ -455,34 +498,8 @@ export function Timeline({
                         onOpen={() => onSelectActivity(activity)}
                       />
 
-                      {/* 子アクティビティ */}
-                      {children.length > 0 && (
-                        <div
-                          className="flex flex-col gap-1 mt-0.5"
-                          style={{ paddingLeft: CHILD_INDENT }}
-                        >
-                          {children.map((child) => {
-                            const childType = child.typeId
-                              ? activityTypesById.get(child.typeId)
-                              : undefined;
-                            const childCrossProjects = child.projectIds
-                              .slice(1)
-                              .map((pid) => projectsById.get(pid))
-                              .filter((p): p is Project => p !== undefined);
-
-                            return (
-                              <ActivityCard
-                                key={child.id}
-                                activity={child}
-                                type={childType}
-                                crossProjects={childCrossProjects}
-                                showImportance
-                                onOpen={() => onSelectActivity(child)}
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
+                      {/* 子アクティビティ（孫以降も再帰的に表示）*/}
+                      {renderDescendants(activity.id)}
                     </React.Fragment>
                   );
                 })}

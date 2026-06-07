@@ -68,7 +68,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor が自動選択されるため基準変更が可能）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
     await userEvent.click(await screen.findByText("基準を変更"));
 
     expect(await screen.findByText("基準アクティビティを選択")).toBeInTheDocument();
@@ -80,7 +81,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（「続けて追加」が基準を自動選択する責務を持つ）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
 
     expect(await screen.findByText("子")).toBeInTheDocument();
   });
@@ -91,7 +93,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor が選択されている状態で切り替えを確認）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
     await userEvent.click(await screen.findByRole("button", { name: "子に追加" }));
 
     expect(screen.getByRole("button", { name: "後ろに追加" })).toBeInTheDocument();
@@ -138,7 +141,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor が選択されていて親の「ルート」が表示される）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
 
     expect(await screen.findByText("ルート")).toBeInTheDocument();
     expect(screen.getByText("08:00")).toBeInTheDocument();
@@ -150,7 +154,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor ありの場合に「子に追加」「後ろに追加」の2ボタンが表示）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
 
     expect(await screen.findByRole("button", { name: "子に追加" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "後ろに追加" })).toBeInTheDocument();
@@ -173,7 +178,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor ありの after モードで「更新」表示が出る）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
 
     expect(await screen.findByText("更新")).toBeInTheDocument();
   });
@@ -195,7 +201,8 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor が自動選択されて「後ろに追加」が有効になる）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
     await userEvent.click(await screen.findByRole("button", { name: "後ろに追加" }));
 
     expect(await screen.findByText("完了済み")).toBeInTheDocument();
@@ -207,9 +214,99 @@ describe("Activity placement integration", () => {
 
     renderWithProviders(<DailyPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 続けて追加でドロワーを開く（anchor が自動選択された状態で「子に追加」に切り替え）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
     await userEvent.click(await screen.findByRole("button", { name: "子に追加" }));
 
     expect(screen.queryByText("完了済み")).not.toBeInTheDocument();
+  });
+});
+
+describe("アクティビティ作成の2系統（TC-ACR）", () => {
+  it("TC-ACR-01: ＋ボタンで作成ドロワーを開くと基準アクティビティが自動選択されていない", async () => {
+    await seedDailyWithSleep(testDb);
+    await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    // ＋ボタン（FAB「記録を追加」）でドロワーを開く
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+
+    // 配置イメージに基準アクティビティが表示されていない（「基準を選択」ボタンが出ている）
+    expect(await screen.findByRole("button", { name: "基準を選択" })).toBeInTheDocument();
+    // 基準アクティビティ（「子」）は表示されていない
+    const anchorSelectPopup = screen.queryByText("基準アクティビティを選択");
+    expect(anchorSelectPopup).not.toBeInTheDocument();
+  });
+
+  it("TC-ACR-02: ＋ボタンから基準を選ばず保存すると親なしのアクティビティが作成され既存の未完了は完了しない", async () => {
+    await seedDailyWithSleep(testDb);
+    const { deepest } = await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    // ＋ボタンでドロワーを開く
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+
+    // タイトルを入力して保存
+    const titleInput = await screen.findByLabelText("アクティビティ名");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "テスト追加");
+
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+
+    // 新規アクティビティが parentId=null で作成される
+    const allActivities = await testDb.activities.toArray();
+    const newActivity = allActivities.find((a) => a.title === "テスト追加");
+    expect(newActivity).toBeDefined();
+    expect(newActivity?.parentId).toBeNull();
+
+    // 既存の未完了アクティビティ（deepest = "子"）は完了していない
+    const deepestActivity = await testDb.activities.get(deepest);
+    expect(deepestActivity?.endedAt).toBeNull();
+  });
+
+  it("TC-ACR-03: 「続けて追加」で開くと未完了で最も子孫のアクティビティが基準として自動選択されている", async () => {
+    await seedDailyWithSleep(testDb);
+    await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    // 「続けて追加」ボタンでドロワーを開く（hasData > 0 の場合のみ表示）
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
+
+    // 未完了で最も子孫の「子」アクティビティが基準として表示されている
+    expect(await screen.findByText("子")).toBeInTheDocument();
+  });
+
+  it("TC-ACR-04: 「続けて追加」から後ろに追加で保存すると基準が完了し新規は基準の兄弟で作成される", async () => {
+    await seedDailyWithSleep(testDb);
+    const { deepest } = await seedPlacementActivities();
+
+    // deepest の親を確認しておく
+    const deepestBefore = await testDb.activities.get(deepest);
+    const deepestParentId = deepestBefore?.parentId ?? null;
+
+    renderWithProviders(<DailyPage />);
+
+    // 「続けて追加」ボタンでドロワーを開く
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
+
+    // デフォルト「後ろに追加」のままタイトルを入力して保存
+    const titleInput = await screen.findByLabelText("アクティビティ名");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "続けて作成");
+
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+
+    // 基準アクティビティ（deepest）が完了している（endedAt が設定されている）
+    const deepestAfter = await testDb.activities.get(deepest);
+    expect(deepestAfter?.endedAt).not.toBeNull();
+
+    // 新規アクティビティは基準の親と同じ parentId（兄弟）で作成される
+    const allActivities = await testDb.activities.toArray();
+    const newActivity = allActivities.find((a) => a.title === "続けて作成");
+    expect(newActivity).toBeDefined();
+    expect(newActivity?.parentId).toBe(deepestParentId);
   });
 });

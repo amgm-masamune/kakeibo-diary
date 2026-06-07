@@ -46,7 +46,7 @@ export const createSheetDefaultTypeIdAtom = atom<string | null>(null);
 
 export type DrawerIntent =
   | { mode: "edit"; activityId: ActivityId }
-  | { mode: "create"; presetTitle?: string; presetTypeId?: string | null; anchorId?: ActivityId; showAnchorSelect?: boolean }
+  | { mode: "create"; presetTitle?: string; presetTypeId?: string | null; anchorId?: ActivityId; showAnchorSelect?: boolean; continueFromLast?: boolean }
   | { mode: "createSleep" };
 
 /** 統合編集ドロワーの表示意図。null = 閉じている。 */
