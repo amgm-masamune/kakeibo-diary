@@ -81,7 +81,7 @@ describe("Drawer rollback integration", () => {
     });
   });
 
-  it("TC-RBK-04: 編集時はキャンセルで確認後にロールバックされる", async () => {
+  it("TC-RBK-04（改訂）: 編集で変更を加えてからキャンセルすると確認後にロールバックされる", async () => {
     await seedDailyWithSleep(testDb);
 
     const type = buildActivityType({ id: "type-1" as ActivityTypeId, name: "作業" });
@@ -92,9 +92,37 @@ describe("Drawer rollback integration", () => {
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByText("元タイトル"));
+    // 変更を加える（新規④: 無変更では確認を出さないため、変更してから確認を検証する）
+    const titleInput = await screen.findByLabelText("アクティビティ名");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "変更後タイトル");
     await userEvent.click(await screen.findByRole("button", { name: "キャンセル" }));
 
     expect(await screen.findByText("変更を破棄しますか")).toBeInTheDocument();
+  });
+
+  it("TC-NEW-04: 編集で一切変更せずキャンセルすると、確認を出さずに閉じる", async () => {
+    await seedDailyWithSleep(testDb);
+
+    const type = buildActivityType({ id: "type-1" as ActivityTypeId, name: "作業" });
+    const activity = buildActivity({ id: "act-1" as ActivityId, title: "元タイトル", typeId: type.id });
+    await testDb.activityTypes.add(type);
+    await testDb.activities.add(activity);
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByText("元タイトル"));
+    // ドロワーが開いたことを確認（名前入力欄に元タイトルが入っている）
+    await screen.findByDisplayValue("元タイトル");
+    // 何も変更せずキャンセル
+    await userEvent.click(await screen.findByRole("button", { name: "キャンセル" }));
+
+    // 「変更を破棄しますか」確認は出ない
+    expect(screen.queryByText("変更を破棄しますか")).not.toBeInTheDocument();
+    // ドロワーが閉じる（名前入力欄が消える）
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("元タイトル")).not.toBeInTheDocument(),
+    );
   });
 
   it("TC-RBK-05: 前アクティビティの完了時刻もロールバックされる", async () => {

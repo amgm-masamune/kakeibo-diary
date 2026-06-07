@@ -86,6 +86,41 @@ function toHHMM(iso: string): string {
   return iso.slice(11, 16);
 }
 
+/** 変更有無の判定に使うフォームスナップショット入力。 */
+interface FormSnapshotInput {
+  title: string;
+  body: string;
+  typeId: ActivityTypeId | null;
+  startInput: string;
+  endInput: string;
+  editorMode: EditorMode;
+  payments: PaymentRow[];
+  projectIds: ProjectId[];
+}
+
+/**
+ * フォームの内容を安定した文字列に変換する（変更なしキャンセルの判定に使う・新規④）。
+ * payments のランダム key は変更判定に無関係なので除外する。
+ */
+function buildFormSnapshot(input: FormSnapshotInput): string {
+  return JSON.stringify({
+    title: input.title,
+    body: input.body,
+    typeId: input.typeId,
+    startInput: input.startInput,
+    endInput: input.endInput,
+    editorMode: input.editorMode,
+    payments: input.payments.map((p) => ({
+      amount: p.amount,
+      paidAt: p.paidAt,
+      methodId: p.methodId,
+      labelId: p.labelId,
+      note: p.note,
+    })),
+    projectIds: input.projectIds,
+  });
+}
+
 export function ActivityDrawer({
   activityTypesById,
   projectsById,
@@ -116,6 +151,8 @@ export function ActivityDrawer({
   const activityIdRef = useRef<ActivityId | null>(null);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initializedIntentRef = useRef<typeof intent>(null);
+  /** edit モードでドロワーを開いた時点のフォームスナップショット（変更なしキャンセル判定用・新規④）。 */
+  const initialSnapshotRef = useRef<string>("");
 
   const isOpen = intent !== null;
   const isCreate = intent?.mode === "create" || intent?.mode === "createSleep";
@@ -219,13 +256,9 @@ export function ActivityDrawer({
       if (!session.originals.has(existing.id)) {
         session.originals.set(existing.id, { ...existing });
       }
-      setTitle(existing.title);
-      setBody(existing.body ?? "");
-      setTypeId(existing.typeId);
-      setStartInput(toDatetimeLocalInput(existing.startedAt));
-      setEndInput(existing.endedAt ? toDatetimeLocalInput(existing.endedAt) : "");
-      setEditorMode("normal");
-      setPayments(
+      const initStart = toDatetimeLocalInput(existing.startedAt);
+      const initEnd = existing.endedAt ? toDatetimeLocalInput(existing.endedAt) : "";
+      const initPayments: PaymentRow[] =
         existing.payments.length > 0
           ? existing.payments.map((p) => ({
               key: Math.random().toString(36).slice(2),
@@ -235,13 +268,30 @@ export function ActivityDrawer({
               labelId: p.labelId ?? "",
               note: p.note ?? "",
             }))
-          : [newPaymentRow(existing.startedAt.slice(0, 10))],
-      );
+          : [newPaymentRow(existing.startedAt.slice(0, 10))];
+      setTitle(existing.title);
+      setBody(existing.body ?? "");
+      setTypeId(existing.typeId);
+      setStartInput(initStart);
+      setEndInput(initEnd);
+      setEditorMode("normal");
+      setPayments(initPayments);
       setProjectIds(existing.projectIds);
       setProjectSearch("");
       setPlacementMode("after");
       setAnchorId(null);
       setAnchorCompleted(false);
+      // 変更なしキャンセル判定用に、開いた時点のフォームスナップショットを記録（新規④）
+      initialSnapshotRef.current = buildFormSnapshot({
+        title: existing.title,
+        body: existing.body ?? "",
+        typeId: existing.typeId,
+        startInput: initStart,
+        endInput: initEnd,
+        editorMode: "normal",
+        payments: initPayments,
+        projectIds: existing.projectIds,
+      });
     })();
   }, [isOpen, isEdit, intent]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -281,8 +331,15 @@ export function ActivityDrawer({
 
   async function handleCancel(): Promise<void> {
     if (isEdit) {
-      // 即時ロールバック（TC-RBK-02: DB を元に戻す）してから確認ダイアログ表示（TC-RBK-04）
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      // 変更なしの場合は「変更を破棄しますか」を出さずにそのまま閉じる（新規④）
+      const unchanged = currentFormSnapshot() === initialSnapshotRef.current;
+      if (unchanged) {
+        await rollbackSession(sessionRef.current); // 念のため（変更が無ければ no-op）
+        handleClose();
+        return;
+      }
+      // 即時ロールバック（TC-RBK-02: DB を元に戻す）してから確認ダイアログ表示（TC-RBK-04）
       // pre-image 取得
       const id = activityIdRef.current;
       const original = id ? sessionRef.current.originals.get(id) : undefined;
@@ -296,6 +353,20 @@ export function ActivityDrawer({
       return;
     }
     await doRollback();
+  }
+
+  /** 現在のフォーム内容のスナップショット（変更なしキャンセル判定用・新規④）。 */
+  function currentFormSnapshot(): string {
+    return buildFormSnapshot({
+      title,
+      body,
+      typeId,
+      startInput,
+      endInput,
+      editorMode,
+      payments,
+      projectIds,
+    });
   }
 
   async function doRollback(): Promise<void> {
@@ -533,53 +604,57 @@ export function ActivityDrawer({
     </div>
   ) : null;
 
-  const sheetTitle = "アクティビティを追加";
-
   return (
     <>
+      {/* シート見出し「アクティビティを追加」は廃止（バグ③）。title 未指定で閉じるボタンのみ表示。 */}
       <BottomSheet
         open={isOpen}
         onClose={handleClose}
-        title={sheetTitle}
         maxHeight="92dvh"
       >
         {isOpen && <div className="px-4 pb-6">
-          {/* ====== アクティビティ名（大見出し・最上部）====== */}
+          {/* ====== アクティビティ名（大見出し・最上部）======
+              「アクティビティ名」ラベルは廃止し、入力欄自体を大見出しとする（バグ③）。
+              プレースホルダは「無題のアクティビティ」。aria-label でアクセシビリティは維持。 */}
           <div className="mb-5">
-            <label htmlFor="drawer-title">
-              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">アクティビティ名</div>
-            </label>
             <input
               id="drawer-title"
               aria-label="アクティビティ名"
               type="text"
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder="例: 鎌倉駅前商店街を観光"
+              placeholder="無題のアクティビティ"
               className="w-full py-3.5 px-3 border border-border-strong rounded-xl text-xl font-medium bg-surface text-text-primary outline-none box-border"
             />
           </div>
 
-          {/* ====== モード切替 ====== */}
+          {/* ====== モード切替（左右セグメントスイッチ・バグ④）====== */}
           {intent?.mode !== "createSleep" && (
-            <div className="flex gap-2 mb-4">
-              {editorMode === "normal" ? (
-                <button
-                  type="button"
-                  onClick={() => setEditorMode("payment")}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface text-text-secondary cursor-pointer"
-                >
-                  支払いモード
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setEditorMode("normal")}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium border border-accent-500 bg-accent-50 text-accent-600 cursor-pointer"
-                >
-                  通常モード
-                </button>
-              )}
+            <div className="flex gap-0 mb-4 p-0.5 rounded-lg border border-border bg-surface-sunken w-fit">
+              <button
+                type="button"
+                onClick={() => setEditorMode("normal")}
+                aria-pressed={editorMode === "normal"}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                  editorMode === "normal"
+                    ? "bg-accent-500 text-white"
+                    : "bg-transparent text-text-secondary"
+                }`}
+              >
+                通常モード
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditorMode("payment")}
+                aria-pressed={editorMode === "payment"}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                  editorMode === "payment"
+                    ? "bg-accent-500 text-white"
+                    : "bg-transparent text-text-secondary"
+                }`}
+              >
+                支払いモード
+              </button>
             </div>
           )}
 
@@ -609,11 +684,6 @@ export function ActivityDrawer({
                 })}
               </div>
             </div>
-          )}
-
-          {/* edit モード: タイトルを表示テキストとして見せる（TC-RPL-02: findByText でアクセス可能） */}
-          {isEdit && title && (
-            <p className="text-sm font-medium text-text-secondary mb-2">{title}</p>
           )}
 
           {/* edit モード + 進行中: 追加先として選択できる（TC-AAB-12） */}

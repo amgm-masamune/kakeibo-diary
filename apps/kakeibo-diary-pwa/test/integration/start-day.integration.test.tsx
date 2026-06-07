@@ -276,6 +276,37 @@ describe("『1日を始める（起床）』フロー integration", () => {
     });
   });
 
+  it("TC-FIX-01: 夜（21時以降）の起床でも見ている日にデイリーが作られ、当日タイムラインに就寝マーカーが出ない", async () => {
+    // 21時以降（22:00）。従来は「21時以降は翌日」ルールでデイリーが翌日に作られ、
+    // 当日には暫定就寝だけが単独表示されていた（バグ①）。
+    vi.setSystemTime(new Date(2026, 4, 28, 22, 0, 0));
+    await seedSleepType(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
+    await screen.findByText("日記");
+
+    // デイリーは「見ている日（2026-05-28）」に作成される（翌日にならない）
+    await waitFor(async () => {
+      const dailies = await testDb.dailies.toArray();
+      expect(dailies).toHaveLength(1);
+      expect(dailies[0].displayStartDate).toBe("2026-05-28");
+    });
+
+    // デイリードロワーを確定で閉じる
+    const overlay = document.querySelector("div[style*='rgba(0,0,0,0.4)']");
+    if (overlay) await userEvent.click(overlay as HTMLElement);
+
+    // デイリーが解決され EmptyDay が消えるまで待つ
+    await waitFor(() =>
+      expect(screen.queryByText("この日の記録はまだありません")).not.toBeInTheDocument(),
+    );
+
+    // 当日タイムラインに就寝マーカー（EventMarker の「就寝」ラベル）が出ない
+    expect(screen.queryByText("就寝")).not.toBeInTheDocument();
+  });
+
   it("TC-DAC-09: 起床フローをキャンセルすると、作成したデイリー・睡眠がロールバックされる", async () => {
     await seedSleepType(testDb);
     // 完了済み睡眠をシードしてフローを発火させる

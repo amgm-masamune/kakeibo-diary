@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useLayoutEffect, useState } from "react";
+import React, { useRef, useLayoutEffect } from "react";
 import { ActivityCard } from "./activity-card";
 import { EventMarker } from "./event-marker";
 import { ProjectHeading } from "./project-heading";
@@ -14,10 +14,8 @@ import type {
 } from "@/lib/domain/types";
 
 // ── レイアウト定数 ──────────────────────────────────────────────
-const HOUR_GUTTER = 32;    // 左側の時刻ラベルカラム幅(px)
 const CARD_LEFT = 16;      // カードの左インデント(px)
 const CHILD_INDENT = 20;   // 子カードの追加インデント(px)
-const MIN_HOUR_GAP_PX = 22; // 時間ルール間の最小距離(px)
 
 /** Timeline コンポーネントのプロパティ。 */
 export interface TimelineProps {
@@ -37,7 +35,11 @@ export interface TimelineProps {
   onSelectActivity: (activity: Activity) => void;
   /** サブアクティビティ追加時のコールバック。 */
   onAddSub?: (projectId: string) => void;
-  /** 時間ルールオーバーレイを表示するか（デフォルト: true）。 */
+  /**
+   * 時間ルールオーバーレイの表示フラグ（後方互換のため受け取るが、現在は無視される）。
+   * 要件「タイムライン左側の時刻ラベル廃止」（バグ②）により時刻ラベル・カラム・破線は描画しない。
+   * @deprecated 時刻ルールは廃止。プロパティは story 互換のため残置。
+   */
   showHourRules?: boolean;
   /** 起床/就寝マーカータップ時にデイリードロワーを開くコールバック。 */
   onOpenDailyDrawer?: () => void;
@@ -62,19 +64,6 @@ interface EventBlock {
 }
 
 type TimelineBlock = ProjectBlock | EventBlock;
-
-interface HourPosition {
-  hour: number;
-  top: number;
-}
-
-function areHourPositionsEqual(a: HourPosition[], b: HourPosition[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((item, index) => {
-    const target = b[index];
-    return item.hour === target.hour && item.top === target.top;
-  });
-}
 
 // ── ユーティリティ関数 ───────────────────────────────────────────
 
@@ -147,42 +136,6 @@ function gapHeight(prevEndMin: number, nextStartMin: number): number {
   return Math.max(fromHours, fromTime);
 }
 
-// ── 時間ルールオーバーレイ ───────────────────────────────────────
-
-interface HourRulesOverlayProps {
-  positions: HourPosition[];
-}
-
-/**
- * 時間ルール（〇時の水平破線 + ラベル）を絶対配置で描画するオーバーレイ。
- */
-function HourRulesOverlay({ positions }: HourRulesOverlayProps): React.ReactElement | null {
-  if (positions.length === 0) return null;
-
-  return (
-    <div className="absolute inset-0 pointer-events-none z-0">
-      {positions.map(({ hour, top }) => (
-        <div
-          key={hour}
-          className="absolute left-0 right-0 flex items-center gap-1"
-          style={{ top }}
-        >
-          <span
-            className="font-mono text-text-tertiary text-right pr-1.5 shrink-0 leading-none"
-            style={{ width: HOUR_GUTTER, fontSize: 10 }}
-          >
-            {String(hour % 24).padStart(2, "0")}:00
-          </span>
-          <span
-            className="flex-1 opacity-60"
-            style={{ borderTop: "1px dashed var(--border)" }}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ── メインコンポーネント ─────────────────────────────────────────
 
 /**
@@ -198,14 +151,11 @@ export function Timeline({
   paymentLabelsById: _paymentLabelsById,
   onSelectActivity,
   onAddSub,
-  showHourRules = true,
   onOpenDailyDrawer,
   hideSleepMarker = false,
 }: TimelineProps): React.ReactElement {
   const effectiveDate = daily?.date ?? dateKey ?? activities[0]?.startedAt.slice(0, 10) ?? "";
-  const containerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const [hourPositions, setHourPositions] = useState<HourPosition[]>([]);
 
   // 未終了のデイリーの場合は最下部へ自動スクロール（TC-TML-01）
   useLayoutEffect(() => {
@@ -238,16 +188,15 @@ export function Timeline({
 
   /**
    * 指定した親の子孫アクティビティを再帰的に描画する。
-   * 子・孫・ひ孫…と何階層でも親カードの内側にネストして表示する
-   * （要件「親アクティビティのカードの中に表示する」）。
-   * 以前は1階層のみ描画していたため、孫以降のアクティビティが
-   * タイムラインに表示されない不具合があった。
+   * 子・孫・ひ孫…と何階層でも親カードの**内側**にネストして表示する
+   * （要件「サブアクティビティは親アクティビティのカードの中に表示する」新規③）。
+   * 各子カードは自身の子孫を children として内包する。
    */
   function renderDescendants(parentId: ActivityId): React.ReactNode {
     const children = childrenByParentId.get(parentId) ?? [];
     if (children.length === 0) return null;
     return (
-      <div className="flex flex-col gap-1 mt-0.5" style={{ paddingLeft: CHILD_INDENT }}>
+      <div className="flex flex-col gap-1 mt-2" style={{ paddingLeft: CHILD_INDENT }}>
         {children.map((child) => {
           const childType = child.typeId
             ? activityTypesById.get(child.typeId)
@@ -261,135 +210,32 @@ export function Timeline({
             0,
           );
           return (
-            <React.Fragment key={child.id}>
-              <ActivityCard
-                activity={child}
-                type={childType}
-                crossProjects={childCrossProjects}
-                showImportance
-                childPaymentTotal={childPaymentTotal}
-                onOpen={() => onSelectActivity(child)}
-              />
-              {/* 孫以降も再帰的に描画する */}
+            <ActivityCard
+              key={child.id}
+              activity={child}
+              type={childType}
+              crossProjects={childCrossProjects}
+              showImportance
+              childPaymentTotal={childPaymentTotal}
+              onOpen={() => onSelectActivity(child)}
+            >
+              {/* 孫以降も再帰的に内包する */}
               {renderDescendants(child.id)}
-            </React.Fragment>
+            </ActivityCard>
           );
         })}
       </div>
     );
   }
 
-  // 時間ルールの DOM 位置を計算する
-  useLayoutEffect(() => {
-    if (!showHourRules || !containerRef.current) return;
-
-    const container = containerRef.current;
-    const containerRect = container.getBoundingClientRect();
-
-    // data-time-start/end 属性を持つカードを収集
-    const cards = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-time-start]"),
-    );
-
-    if (cards.length === 0) {
-      setHourPositions((prev) => (prev.length === 0 ? prev : []));
-      return;
-    }
-
-    // カードの位置情報を収集
-    interface CardInfo {
-      startMin: number;
-      endMin: number;
-      top: number;
-      bottom: number;
-    }
-
-    const cardInfos: CardInfo[] = cards
-      .map((el) => {
-        const startMin = parseInt(el.dataset.timeStart ?? "0", 10);
-        const endMin = parseInt(el.dataset.timeEnd ?? String(startMin), 10);
-        const rect = el.getBoundingClientRect();
-        return {
-          startMin,
-          endMin: endMin > startMin ? endMin : startMin + 1,
-          top: rect.top - containerRect.top,
-          bottom: rect.bottom - containerRect.top,
-        };
-      })
-      .filter((c) => c.endMin > c.startMin);
-
-    if (cardInfos.length === 0) {
-      setHourPositions((prev) => (prev.length === 0 ? prev : []));
-      return;
-    }
-
-    const minStart = Math.min(...cardInfos.map((c) => c.startMin));
-    const maxEnd = Math.max(...cardInfos.map((c) => c.endMin));
-    const firstHour = Math.floor(minStart / 60);
-    const lastHour = Math.ceil(maxEnd / 60);
-
-    const positions: HourPosition[] = [];
-    let prevTop = -Infinity;
-
-    for (let h = firstHour; h <= lastHour; h++) {
-      const targetMin = h * 60;
-
-      // どのカードがこの時刻を含むか探す
-      const containing = cardInfos.find(
-        (c) => c.startMin <= targetMin && targetMin <= c.endMin,
-      );
-
-      let top: number;
-
-      if (containing) {
-        // カード内での比例補間
-        const ratio =
-          (targetMin - containing.startMin) / (containing.endMin - containing.startMin);
-        top = containing.top + ratio * (containing.bottom - containing.top);
-      } else {
-        // カード間のギャップ: 直前カードの bottom か直後カードの top を使う
-        const before = cardInfos
-          .filter((c) => c.endMin <= targetMin)
-          .sort((a, b) => b.endMin - a.endMin)[0];
-        const after = cardInfos
-          .filter((c) => c.startMin >= targetMin)
-          .sort((a, b) => a.startMin - b.startMin)[0];
-
-        if (before && after) {
-          const gapRatio =
-            (targetMin - before.endMin) / (after.startMin - before.endMin);
-          top = before.bottom + gapRatio * (after.top - before.bottom);
-        } else if (before) {
-          top = before.bottom + 8;
-        } else if (after) {
-          top = after.top - 8;
-        } else {
-          continue;
-        }
-      }
-
-      // 最小間隔を守る
-      if (top - prevTop < MIN_HOUR_GAP_PX) continue;
-
-      positions.push({ hour: h, top: Math.round(top) });
-      prevTop = top;
-    }
-
-    setHourPositions((prev) => (areHourPositionsEqual(prev, positions) ? prev : positions));
-  }, [activities, showHourRules]);
-
   // ── レンダリング ─────────────────────────────────────────────
 
   return (
     <div
-      ref={containerRef}
-      className="relative pr-[18px]"
-      style={{ paddingLeft: HOUR_GUTTER, minHeight: "33.333dvh" }}
+      className="relative pr-[18px] pl-1"
+      style={{ minHeight: "33.333dvh" }}
     >
-      {/* 時間ルールオーバーレイ（z-index: 0）*/}
-      {showHourRules && <HourRulesOverlay positions={hourPositions} />}
-
-      {/* カードレイヤー（z-index: 1）*/}
+      {/* カードレイヤー */}
       <div className="relative z-[1]">
         {/* 起床マーカー — Daily レコードとアクティビティがある場合のみ表示（単独表示だと findByText が複数要素を見つける問題を避けるため） */}
         {daily && activities.length > 0 && <EventMarker kind="wake" time={formatTime(daily.startedAt)} onOpen={onOpenDailyDrawer} />}
@@ -496,10 +342,10 @@ export function Timeline({
                         showImportance
                         childPaymentTotal={childPaymentTotal}
                         onOpen={() => onSelectActivity(activity)}
-                      />
-
-                      {/* 子アクティビティ（孫以降も再帰的に表示）*/}
-                      {renderDescendants(activity.id)}
+                      >
+                        {/* 子アクティビティ（孫以降も再帰的に）をカードの内側に表示（新規③）*/}
+                        {renderDescendants(activity.id)}
+                      </ActivityCard>
                     </React.Fragment>
                   );
                 })}

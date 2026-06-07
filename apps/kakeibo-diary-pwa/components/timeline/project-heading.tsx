@@ -6,7 +6,7 @@ import type { Project } from "@/lib/domain/types";
 
 /** ProjectHeading コンポーネントのプロパティ。 */
 export interface ProjectHeadingProps {
-  /** 表示するプロジェクト。null の場合は「未分類」区切り線を表示する。 */
+  /** 表示するプロジェクト。null の場合は何も表示しない（「未分類」見出しは出さない・新規②）。 */
   project: Project | null;
   /** このブロックの開始時刻（ISO 文字列）。 */
   startedAt: string;
@@ -20,7 +20,8 @@ export interface ProjectHeadingProps {
 
 /**
  * タイムラインのプロジェクトグループ見出し。
- * project が null の場合は「未分類」の区切り線を表示する。
+ * project が null（プロジェクト未指定）の場合は何も表示しない
+ * （要件「プロジェクトが無い時の『未分類』ラベルは表示しない」新規②）。
  * それ以外の場合はプロジェクトカラーを用いたヘッダーブロックを表示する。
  */
 export function ProjectHeading({
@@ -29,16 +30,10 @@ export function ProjectHeading({
   endedAt,
   payTotal,
   onAddSub,
-}: ProjectHeadingProps): React.ReactElement {
-  // 未分類ブロック
+}: ProjectHeadingProps): React.ReactElement | null {
+  // プロジェクト未指定: 「未分類」見出しは表示しない（新規②）
   if (!project) {
-    return (
-      <div className="flex items-center gap-2.5 pt-4 pb-2 text-text-tertiary tracking-[.12em]" style={{ fontSize: 10.5 }}>
-        <span className="flex-1 h-px bg-border" />
-        <span>未分類</span>
-        <span className="flex-1 h-px bg-border" />
-      </div>
-    );
+    return null;
   }
 
   const col = `var(--proj-${project.color})`;

@@ -221,6 +221,30 @@ describe("DailyDrawer integration", () => {
     expect(screen.queryByLabelText("終了時刻（進行中）")).not.toBeInTheDocument();
   });
 
+  it("TC-NEW-01: 開始時刻が睡眠の起床時刻と一致するとき🔗と睡眠名が表示され、開始時刻を変更すると薄くなる", async () => {
+    // seedDailyWithSleep: 開始境界(06:30 UTC) ＝ 「前回の睡眠」の起床(endedAt 06:30 UTC) で一致
+    await seedDailyWithSleep(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByText("起床メモ"));
+
+    // 🔗リンクに睡眠名が表示され、一致しているので不透明（opacity:1）
+    const linkName = await screen.findByText("前回の睡眠");
+    const linkWrap = linkName.closest('[aria-label="睡眠リンク"]');
+    expect(linkWrap).not.toBeNull();
+    expect(linkWrap).toHaveStyle({ opacity: "1" });
+
+    // 開始時刻を一致しない値に変更すると🔗が薄くなる（opacity:0.35）
+    const startInput = await screen.findByLabelText("開始時刻");
+    fireEvent.change(startInput, { target: { value: "07:00" } });
+
+    await waitFor(() => {
+      const wrap = screen.getByText("前回の睡眠").closest('[aria-label="睡眠リンク"]');
+      expect(wrap).toHaveStyle({ opacity: "0.35" });
+    });
+  });
+
   // §6.2 境界セレクタ ----------------------------------------------------------
 
   /** 前・中・次の連続した3デイリー（中日に prev/next 両方が存在）をシードする。 */

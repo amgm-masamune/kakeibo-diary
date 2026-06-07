@@ -216,6 +216,8 @@ export default function DailyPage() {
           branch: "nextDay",
           sleepId: latestOngoingSleep?.id,
           at: now,
+          // 明示操作なので「見ているカレンダー日付」にデイリーを作る（21時ルール非適用・バグ①）
+          displayDate: focusedDate,
         },
         session,
       );
@@ -381,6 +383,7 @@ export default function DailyPage() {
       <DailyDrawer
         daily={data.daily}
         allDailies={data.allDailies}
+        sleepActivities={sleepActivitiesAll}
         onDone={handleDailyDrawerDone}
         onClose={() => void handleDailyDrawerClose()}
       />

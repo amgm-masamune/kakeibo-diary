@@ -285,12 +285,17 @@ async function findSleepTypeId(): Promise<ActivityTypeId | null> {
   return types[0]?.id ?? null;
 }
 
-/** 前デイリー（未完了）を完了させ、新デイリーに開始境界を設定する。 */
+/**
+ * 前デイリー（未完了）を完了させ、新デイリーに開始境界を設定する。
+ * @param displayDate 新デイリーの表示日付（YYYY-MM-DD）。省略時は initialDisplayDate(at)（21時ルール）。
+ *   「1日を始める」の明示操作では、見ているカレンダー日付を渡して 21時ルールを適用しない（バグ①）。
+ */
 async function completePrevAndCreateNew(
   at: string,
   session: DrawerSession,
   prevDaily: Daily | null,
   shareWithPrev: boolean,
+  displayDate?: string,
 ): Promise<DailyId> {
   let startSeparatorId: SeparatorId;
 
@@ -314,15 +319,15 @@ async function completePrevAndCreateNew(
   }
 
   // 新デイリーを作成
-  const displayDate = initialDisplayDate(at);
+  const resolvedDisplayDate = displayDate ?? initialDisplayDate(at);
   const daily: Daily = {
     id: newDailyId(),
     body: null,
     tagIds: [],
     startSeparatorId,
     endSeparatorId: null,
-    displayStartDate: displayDate,
-    displayEndDate: displayDate,
+    displayStartDate: resolvedDisplayDate,
+    displayEndDate: resolvedDisplayDate,
     createdAt: at,
     updatedAt: at,
   };
@@ -340,10 +345,10 @@ async function completePrevAndCreateNew(
  * ダイアログは出さず、意図は `branch` パラメータで表現する。
  */
 export async function startDayByWakeUp(
-  params: { branch: WakeUpBranch; sleepId?: ActivityId; at: string },
+  params: { branch: WakeUpBranch; sleepId?: ActivityId; at: string; displayDate?: string },
   session: DrawerSession,
 ): Promise<DailyId | null> {
-  const { branch, sleepId, at } = params;
+  const { branch, sleepId, at, displayDate } = params;
 
   if (branch === "sameDay") {
     // 同日起床: 睡眠を完了するだけ（デイリーは作成しない）
@@ -370,7 +375,7 @@ export async function startDayByWakeUp(
 
     if (over24h) {
       // 24時間超: 前デイリーは未完了のまま、新デイリーを gap で作成
-      return completePrevAndCreateNew(at, session, null, false);
+      return completePrevAndCreateNew(at, session, null, false, displayDate);
     }
 
     // 24時間以内: 睡眠状況に応じて処理
@@ -413,7 +418,7 @@ export async function startDayByWakeUp(
     }
 
     // 前デイリーを完了して今日を作成（連続 = 同じ Separator を共有）
-    return completePrevAndCreateNew(at, session, prevDaily, true);
+    return completePrevAndCreateNew(at, session, prevDaily, true, displayDate);
   }
 
   // 前デイリーなし（初回またはすでに完了済み）: 睡眠を完了して今日を作成
@@ -450,7 +455,7 @@ export async function startDayByWakeUp(
     }
   }
 
-  return completePrevAndCreateNew(at, session, null, false);
+  return completePrevAndCreateNew(at, session, null, false, displayDate);
 }
 
 /**

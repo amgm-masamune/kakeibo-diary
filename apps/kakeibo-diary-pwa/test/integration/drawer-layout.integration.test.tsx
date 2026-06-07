@@ -18,15 +18,48 @@ afterEach(async () => {
 });
 
 describe("Activity drawer layout integration", () => {
-  it("TC-DRW-01: ドロワー内の各要素に面積のコントラストがある", async () => {
+  it("TC-DRW-01（改訂）: ドロワー内の各要素に面積のコントラストがある", async () => {
     await seedDailyWithSleep(testDb);
 
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
 
-    expect(await screen.findByText("アクティビティ名")).toBeInTheDocument();
+    // 「アクティビティ名」可視ラベルは廃止（バグ③）。入力欄（aria-label）の存在で確認する。
+    expect(await screen.findByLabelText("アクティビティ名")).toBeInTheDocument();
     expect(screen.getByText("メモ")).toBeInTheDocument();
+  });
+
+  it("TC-FIX-03: シート見出し『アクティビティを追加』と『アクティビティ名』ラベルが無く、名前欄プレースホルダが『無題のアクティビティ』", async () => {
+    await seedDailyWithSleep(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+
+    const input = await screen.findByLabelText("アクティビティ名");
+    // 見出し・可視ラベルが無い
+    expect(screen.queryByText("アクティビティを追加")).not.toBeInTheDocument();
+    expect(screen.queryByText("アクティビティ名")).not.toBeInTheDocument();
+    // プレースホルダ
+    expect(input).toHaveAttribute("placeholder", "無題のアクティビティ");
+  });
+
+  it("TC-FIX-04: 通常/支払いモードは左右セグメントスイッチで、両方が常に並んで表示される", async () => {
+    await seedDailyWithSleep(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+
+    // 両モードのスイッチが同時に存在する（左右スイッチ）
+    expect(await screen.findByRole("button", { name: "通常モード" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "支払いモード" })).toBeInTheDocument();
+
+    // 支払いモードに切り替えても通常モードは並んだまま
+    await userEvent.click(screen.getByRole("button", { name: "支払いモード" }));
+    expect(screen.getByRole("button", { name: "通常モード" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("金額")).toBeInTheDocument();
   });
 
   it("TC-DRW-02: ドロワー最上部に×閉じるボタンが表示される", async () => {

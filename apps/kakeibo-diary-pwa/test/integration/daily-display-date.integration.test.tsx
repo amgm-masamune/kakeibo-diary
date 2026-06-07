@@ -27,8 +27,9 @@ afterEach(async () => {
 });
 
 describe("デイリーの表示日付 integration", () => {
-  it("TC-DLY-01: 21時以降に作成したデイリーの表示日付は翌日になる", async () => {
-    // ローカル 2026-05-28 21:30（21時以降）
+  it("TC-DLY-01（改訂）: 明示的な『1日を始める』は見ているカレンダー日付にデイリーを作る（21時以降でも翌日にしない）", async () => {
+    // ローカル 2026-05-28 21:30（21時以降）。見ているカレンダー日付＝当日（2026-05-28）。
+    // 「1日を始める」は明示操作なので 21時ルールを適用せず、見ている日に作る（バグ①）。
     vi.setSystemTime(new Date(2026, 4, 28, 21, 30, 0));
     await testDb.activityTypes.add(
       buildActivityType({ id: SLEEP_TYPE_ID, name: "就寝", isSleep: true }),
@@ -42,7 +43,7 @@ describe("デイリーの表示日付 integration", () => {
     await waitFor(async () => {
       const dailies = (await testDb.dailies.toArray()) as DailyWithDisplay[];
       expect(dailies).toHaveLength(1);
-      expect(dailies[0].displayStartDate).toBe("2026-05-29");
+      expect(dailies[0].displayStartDate).toBe("2026-05-28");
     });
   });
 

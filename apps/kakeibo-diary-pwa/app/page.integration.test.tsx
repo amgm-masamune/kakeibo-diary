@@ -29,10 +29,12 @@ describe("DailyPage integration", () => {
 
     expect(await screen.findByText("この日の記録はまだありません")).toBeInTheDocument();
 
-    const sheetTitle = screen.getByText("アクティビティを追加");
-    expect(sheetTitle).not.toBeVisible();
+    // シート見出し「アクティビティを追加」は廃止（バグ③）。
+    // 開く前は作成ドロワーの名前入力欄が DOM に無いことで「閉じている」を確認する。
+    expect(screen.queryByLabelText("アクティビティ名")).not.toBeInTheDocument();
 
+    // FAB（記録を追加）をクリックすると作成ドロワーが開き、名前入力欄が表示される。
     await userEvent.click(screen.getByRole("button", { name: "記録を追加" }));
-    expect(sheetTitle).toBeVisible();
+    expect(await screen.findByLabelText("アクティビティ名")).toBeInTheDocument();
   });
 });

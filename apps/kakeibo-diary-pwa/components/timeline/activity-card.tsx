@@ -20,6 +20,13 @@ export interface ActivityCardProps {
   childPaymentTotal?: number;
   /** カードクリック時のコールバック。 */
   onOpen: (id: string) => void;
+  /**
+   * 子（サブ）アクティビティの描画ノード。指定するとカードの**内側**に表示する
+   * （要件「サブアクティビティは親アクティビティのカードの中に表示する」新規③）。
+   * カードは button ではなく role="button" の div として描画され、子要素のクリックは
+   * 親へ伝播させない（子のドロワーが開く）。
+   */
+  children?: React.ReactNode;
 }
 
 /** minutes-since-midnight を ISO 文字列から求める。 */
@@ -39,6 +46,7 @@ export function ActivityCard({
   showImportance = false,
   childPaymentTotal = 0,
   onOpen,
+  children,
 }: ActivityCardProps): React.ReactElement {
   const kind = inferKind(type?.name);
   const kindStyle = KIND_STYLES[kind];
@@ -64,20 +72,30 @@ export function ActivityCard({
     return { background: "var(--surface)" };
   }
 
-  function handleMouseEnter(e: React.MouseEvent<HTMLButtonElement>): void {
-    (e.currentTarget as HTMLButtonElement).style.transform = "translateY(-1px)";
-    (e.currentTarget as HTMLButtonElement).style.boxShadow = "var(--shadow-md)";
+  function handleMouseEnter(e: React.MouseEvent<HTMLDivElement>): void {
+    e.currentTarget.style.transform = "translateY(-1px)";
+    e.currentTarget.style.boxShadow = "var(--shadow-md)";
   }
 
-  function handleMouseLeave(e: React.MouseEvent<HTMLButtonElement>): void {
-    (e.currentTarget as HTMLButtonElement).style.transform = "";
-    (e.currentTarget as HTMLButtonElement).style.boxShadow = "var(--shadow-sm)";
+  function handleMouseLeave(e: React.MouseEvent<HTMLDivElement>): void {
+    e.currentTarget.style.transform = "";
+    e.currentTarget.style.boxShadow = "var(--shadow-sm)";
   }
 
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onOpen(activity.id);
+    }
+  }
+
+  // 子（サブ）アクティビティを内側に持つカードは button 入れ子を避けるため div(role=button) で描画する。
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(activity.id)}
+      onKeyDown={handleKeyDown}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className="fadeUp w-full text-left cursor-pointer border border-border rounded-md shadow-sm relative overflow-hidden block"
@@ -159,6 +177,14 @@ export function ActivityCard({
           </span>
         </div>
       )}
-    </button>
+
+      {/* 子（サブ）アクティビティ — カードの内側に表示（新規③）。
+          クリックは親へ伝播させず、子自身のドロワーを開く。 */}
+      {children && (
+        <div onClick={(e) => e.stopPropagation()} role="presentation">
+          {children}
+        </div>
+      )}
+    </div>
   );
 }

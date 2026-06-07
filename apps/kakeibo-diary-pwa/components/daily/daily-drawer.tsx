@@ -12,7 +12,7 @@ import { newDrawerSession, rollbackSession } from "@/lib/db/activities";
 import { findAdjacentDailies } from "@/lib/domain/daily-boundaries";
 import { formatTime } from "@/lib/formatters";
 import { db } from "@/lib/db";
-import type { ResolvedDaily, SeparatorId, DailyId } from "@/lib/domain/types";
+import type { Activity, ResolvedDaily, SeparatorId, DailyId } from "@/lib/domain/types";
 import type { DrawerSession } from "@/lib/db/activities";
 
 export interface DailyDrawerProps {
@@ -20,6 +20,11 @@ export interface DailyDrawerProps {
   daily: ResolvedDaily | undefined;
   /** 隣接判定（前/次のデイリー）に使う全デイリー（解決済み）。 */
   allDailies?: ResolvedDaily[];
+  /**
+   * 睡眠アクティビティ一覧。開始時刻が睡眠の完了時刻（起床=endedAt）と一致するか判定し、
+   * 一致するとき開始時刻の右に🔗と睡眠名を表示する（新規①）。
+   */
+  sleepActivities?: Activity[];
   /** 完了（確定）コールバック — ロールバックしない。 */
   onDone?: () => void;
   /** キャンセル（ロールバック）コールバック（TC-DAC-09） */
@@ -84,6 +89,7 @@ const sectionLabelStyle: React.CSSProperties = {
 export function DailyDrawer({
   daily,
   allDailies = [],
+  sleepActivities = [],
   onDone,
   onClose,
 }: DailyDrawerProps): React.ReactElement | null {
@@ -94,6 +100,11 @@ export function DailyDrawer({
   const [body, setBody] = useState<string>("");
   /** 進行中デイリーの終了時刻を入力モードにしているか（プレースホルダをタップで切替）。 */
   const [endEditing, setEndEditing] = useState<boolean>(false);
+  /**
+   * 開始境界に紐づく睡眠アクティビティ（睡眠の起床=endedAt が開始時刻と一致するもの）。
+   * ドロワーを開いた時点で確定し、🔗表示に使う（新規①）。
+   */
+  const [linkedSleep, setLinkedSleep] = useState<Activity | null>(null);
 
   const sessionRef = useRef<DrawerSession>(newDrawerSession());
 
@@ -105,6 +116,9 @@ export function DailyDrawer({
     setEndInput(daily.endedAt ? toTimeInput(daily.endedAt) : "");
     setBody(daily.body ?? "");
     setEndEditing(false);
+    // 開始時刻＝睡眠の起床時刻（endedAt）が一致する睡眠を探す（新規①）
+    const linked = sleepActivities.find((s) => s.endedAt !== null && s.endedAt === daily.startedAt) ?? null;
+    setLinkedSleep(linked);
   }, [open, daily?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null;
@@ -310,6 +324,25 @@ export function DailyDrawer({
               onChange={(e) => void handleStartChange(e.target.value)}
               style={timeInputStyle}
             />
+            {/* 睡眠リンク🔗: 開始時刻が睡眠の起床時刻（endedAt）と一致するとき表示。
+                開始時刻を変更して一致しなくなると薄く表示する（新規①）。 */}
+            {linkedSleep && linkedSleep.endedAt && (
+              <span
+                aria-label="睡眠リンク"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 13,
+                  color: "var(--text-secondary, #666)",
+                  opacity: startInput === toTimeInput(linkedSleep.endedAt) ? 1 : 0.35,
+                  transition: "opacity 0.15s ease",
+                }}
+              >
+                <span aria-hidden="true">🔗</span>
+                <span>{linkedSleep.title}</span>
+              </span>
+            )}
           </div>
         </section>
 
