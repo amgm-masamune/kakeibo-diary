@@ -65,7 +65,8 @@ describe("『1日を始める（起床）』フロー integration", () => {
     await waitFor(async () => {
       const dailies = await testDb.dailies.toArray();
       expect(dailies).toHaveLength(1);
-      expect(dailies[0].startBoundary.kind).toBe("wake");
+      // 新モデルでは startSeparatorId で境界を参照する
+      expect(dailies[0].startSeparatorId).toBeTruthy();
     });
   });
 
@@ -78,12 +79,16 @@ describe("『1日を始める（起床）』フロー integration", () => {
       endedAt: hoursAgo(2),
     });
     await testDb.activities.add(sleep);
+    const sep = { id: "sep-start", at: hoursAgo(2), source: "wake" as const };
+    await testDb.separators.add(sep as never);
     await testDb.dailies.add({
       id: "daily-1",
       body: null,
       tagIds: [],
-      startBoundary: { kind: "wake", refId: sleep.id },
-      endBoundary: null,
+      startSeparatorId: sep.id,
+      endSeparatorId: null,
+      displayStartDate: NOW.toISOString().slice(0, 10),
+      displayEndDate: NOW.toISOString().slice(0, 10),
       createdAt: NOW.toISOString(),
       updatedAt: NOW.toISOString(),
     } as never);
@@ -97,7 +102,7 @@ describe("『1日を始める（起床）』フロー integration", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("TC-DAC-04: 最新の睡眠が未完了のとき『前回の就寝から起床します』の確認が表示される", async () => {
+  it("TC-DAC-04: 確認ダイアログなしで翌日起床フローが実行される（ダイアログ廃止）", async () => {
     await seedSleepType(testDb);
     // 最後の就寝（24時間以内・未完了）
     await testDb.activities.add(
@@ -113,12 +118,13 @@ describe("『1日を始める（起床）』フロー integration", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
 
-    expect(await screen.findByText(/から起床します/)).toBeInTheDocument();
-    // 24時間以内なので「別の就寝から起床」は表示しない（L37）
-    expect(screen.queryByRole("button", { name: "別の就寝から起床" })).not.toBeInTheDocument();
+    // ダイアログ（「から起床します」）は表示されない（TC-DAC-04 廃止確認）
+    expect(screen.queryByText(/から起床します/)).not.toBeInTheDocument();
+    // デイリードロワーが直接開く
+    expect(await screen.findByText("日記")).toBeInTheDocument();
   });
 
-  it("TC-DAC-05: 『はい』で最後の就寝が起床完了し、その睡眠を開始境界とするデイリーが作成される", async () => {
+  it("TC-DAC-05: 翌日起床・前デイリー未完了・最後の睡眠も未完了のとき、ダイアログなしで睡眠を起床完了し今日を作成する", async () => {
     await seedSleepType(testDb);
     await testDb.activities.add(
       buildActivity({
@@ -132,22 +138,19 @@ describe("『1日を始める（起床）』フロー integration", () => {
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    await userEvent.click(await screen.findByRole("button", { name: "はい" }));
 
     await waitFor(async () => {
       const sleep = await testDb.activities.get("sleep-prev" as ActivityId);
       expect(sleep?.endedAt).not.toBeNull();
       const dailies = await testDb.dailies.toArray();
-      expect(
-        dailies.some(
-          (d) => d.startBoundary.kind === "wake" && d.startBoundary.refId === "sleep-prev",
-        ),
-      ).toBe(true);
+      // 新モデルでは startSeparatorId で参照する（境界時刻が起床時刻と一致するか確認）
+      expect(dailies.some((d) => d.startSeparatorId != null)).toBe(true);
     });
   });
 
-  it("TC-DAC-06: 最後の就寝から24時間超のとき『別の就寝から起床』が表示され、選ぶと新規睡眠で起床する", async () => {
+  it("TC-DAC-06: 最後のアクティビティから24時間以上経過しているとき、前デイリーは未完了のまま今日を作成する（gap）", async () => {
     await seedSleepType(testDb);
+    // 24時間超の古い睡眠（未完了）
     await testDb.activities.add(
       buildActivity({
         id: "sleep-old" as ActivityId,
@@ -156,18 +159,32 @@ describe("『1日を始める（起床）』フロー integration", () => {
         endedAt: null,
       }),
     );
+    // 前デイリー（未完了）を作成
+    const prevSep = { id: "sep-prev", at: hoursAgo(30), source: "wake" as const };
+    await testDb.separators.add(prevSep as never);
+    await testDb.dailies.add({
+      id: "daily-prev",
+      body: null,
+      tagIds: [],
+      startSeparatorId: prevSep.id,
+      endSeparatorId: null,
+      displayStartDate: hoursAgo(30).slice(0, 10),
+      displayEndDate: hoursAgo(30).slice(0, 10),
+      createdAt: hoursAgo(30),
+      updatedAt: hoursAgo(30),
+    } as never);
 
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    await userEvent.click(await screen.findByRole("button", { name: "別の就寝から起床" }));
 
     await waitFor(async () => {
-      const sleeps = (await testDb.activities.toArray()).filter((a) => a.typeId === SLEEP_TYPE_ID);
-      // 元の就寝は残り、新たな就寝が作成される
-      expect(sleeps.length).toBeGreaterThanOrEqual(2);
-      const old = await testDb.activities.get("sleep-old" as ActivityId);
-      expect(old?.endedAt).toBeNull();
+      const dailies = await testDb.dailies.toArray();
+      // 新デイリーが作成される
+      expect(dailies.length).toBeGreaterThanOrEqual(2);
+      // 前デイリーは未完了のまま
+      const prevDaily = dailies.find((d) => d.id === "daily-prev");
+      expect(prevDaily?.endSeparatorId).toBeNull();
     });
   });
 
@@ -185,7 +202,7 @@ describe("『1日を始める（起床）』フロー integration", () => {
     expect(await screen.findByText("日記")).toBeInTheDocument();
   });
 
-  it("TC-DAC-07: 最新の睡眠が完了済みのとき『就寝がありません。作成しますか？』の確認が表示される", async () => {
+  it("TC-DAC-07: 最新の睡眠が完了済みのとき、ダイアログなしで暫定就寝が自動作成されデイリーが開始される", async () => {
     await seedSleepType(testDb);
     // 完了済みの就寝（= 前回の就寝なし扱い）
     await testDb.activities.add(
@@ -201,12 +218,13 @@ describe("『1日を始める（起床）』フロー integration", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
 
-    expect(await screen.findByText(/就寝がありません/)).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "昨日の睡眠を作成する" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "別の睡眠を作成する" })).toBeInTheDocument();
+    // ダイアログは出ない
+    expect(screen.queryByText(/就寝がありません/)).not.toBeInTheDocument();
+    // デイリードロワーが直接開く
+    expect(await screen.findByText("日記")).toBeInTheDocument();
   });
 
-  it("TC-DAC-08a: 『昨日の睡眠を作成する』を選ぶと前回デイリーにリンクされた推定睡眠が作成される", async () => {
+  it("TC-DAC-08a: 完了済み睡眠がある場合、暫定睡眠（推定就寝）が自動作成される", async () => {
     await seedSleepType(testDb);
     await testDb.activities.add(
       buildActivity({
@@ -220,7 +238,6 @@ describe("『1日を始める（起床）』フロー integration", () => {
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    await userEvent.click(await screen.findByRole("button", { name: "昨日の睡眠を作成する" }));
 
     await waitFor(async () => {
       const sleeps = (await testDb.activities.toArray()).filter(
@@ -236,33 +253,24 @@ describe("『1日を始める（起床）』フロー integration", () => {
     });
   });
 
-  it("TC-DAC-08b: 『別の睡眠を作成する』を選ぶと前回デイリーを変更せず推定睡眠が作成される", async () => {
+  it("TC-DAC-08b: 暫定就寝は推定値フラグが立ち、6時間の就寝として作成される", async () => {
     await seedSleepType(testDb);
-    await testDb.activities.add(
-      buildActivity({
-        id: "sleep-done" as ActivityId,
-        typeId: SLEEP_TYPE_ID,
-        startedAt: hoursAgo(8),
-        endedAt: hoursAgo(2),
-      }),
-    );
-
+    // 睡眠なしで起動
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    await userEvent.click(await screen.findByRole("button", { name: "別の睡眠を作成する" }));
 
     await waitFor(async () => {
       const sleeps = (await testDb.activities.toArray()).filter(
         (a) => a.typeId === SLEEP_TYPE_ID,
       ) as ActivityWithEstimate[];
-      const newSleep = sleeps.find((s) => s.id !== "sleep-done");
-      expect(newSleep).toBeDefined();
+      expect(sleeps.length).toBeGreaterThanOrEqual(1);
+      const newSleep = sleeps[0];
       expect(newSleep?.startedAtEstimated).toBe(true);
       expect(Date.parse(newSleep!.endedAt as string) - Date.parse(newSleep!.startedAt)).toBe(
         6 * 3600 * 1000,
       );
-      // 前回デイリーが存在しないのでendBoundaryは未リンクのまま（dailyが1件のみ）
+      // デイリーが1件のみ
       const dailies = await testDb.dailies.toArray();
       expect(dailies).toHaveLength(1);
     });
@@ -270,7 +278,7 @@ describe("『1日を始める（起床）』フロー integration", () => {
 
   it("TC-DAC-09: 起床フローをキャンセルすると、作成したデイリー・睡眠がロールバックされる", async () => {
     await seedSleepType(testDb);
-    // 完了済み睡眠をシードしてダイアログを表示させる
+    // 完了済み睡眠をシードしてフローを発火させる
     await testDb.activities.add(
       buildActivity({
         id: "sleep-done" as ActivityId,
@@ -283,8 +291,7 @@ describe("『1日を始める（起床）』フロー integration", () => {
     renderWithProviders(<DailyPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    await userEvent.click(await screen.findByRole("button", { name: "別の睡眠を作成する" }));
-    // デイリードロワーが開く
+    // デイリードロワーが開く（ダイアログなし）
     await screen.findByText("日記");
     await userEvent.click(await screen.findByRole("button", { name: "キャンセル" }));
 

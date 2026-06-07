@@ -30,8 +30,8 @@ flowchart TD
   end
   subgraph DOMAIN["ドメイン層 (lib/domain/, 純関数)"]
     C["activity-constraints (時刻制約)"]
-    P["activity-placement / project-inheritance"]
-    B["daily-boundaries / timeline-plan / project-suggest"]
+    P["activity-placement (配置/親非循環) / project-inheritance"]
+    B["daily-sleep-link (時刻帰属/連動) / daily-date / timeline-plan / timeline-columns / project-suggest"]
   end
 
   UI --> ATOM
@@ -51,7 +51,7 @@ flowchart TD
 | 観点 | 評価 |
 | --- | --- |
 | 層分離 | ドメイン純関数 / DB書込 / useLiveQuery読込 / UI が単方向で分離済み。追加要件のロジックは純関数として `lib/domain` に足せる |
-| データモデル | 変更はほぼ加算（[01](./design-01-domain-model.md)）。`Payment` への2フィールド追加、`Activity` への任意1フィールド（`startedAtEstimated`）追加、`Daily` への表示日付範囲2フィールド追加、新規2テーブル。唯一の非加算は **デイリー日付の中点ルール廃止 → 保存値（21時ルール）化**（L22） |
+| データモデル | 大半は加算（[01](./design-01-domain-model.md)）。`Payment` への2フィールド、`Activity` への `startedAtEstimated`、新規2テーブル。**非加算（本改訂の主眼）**: ① **`Daily` を境界（Separator）参照モデルへ**（`startBoundary`/`endBoundary`〔睡眠を指す `BoundaryRef`〕廃止 → `startSeparatorId`/`endSeparatorId`。開始/終了時刻は `Separator.at` から導出。`DailySeparator`→`Separator` に一般化・睡眠とは時刻一致で連動）、② **連続/gap**（隣接デイリーが Separator 共有＝連続・編集が両デイリーに自動反映／非共有＝gap・未完了は soft-bound）、③ **完了/作成/睡眠の分離**、④ 中点ルール廃止 → `displayStartDate/End`（21時ルール）、⑤ **境界モード設定**（①固定時刻/②睡眠起床・排他）。Dexie は **version 3**（`BoundaryRef`→`separators` 変換＋Daily 参照化）＋設定保存先 |
 | 真実の源 | 編集中もIndexedDBを真実の源とする設計は **要件文で実質強制**（L74-76「即座にDBに保存」「新規作成でも初期状態で保存済み」）。現行の useLiveQuery 中心モデルと整合 |
 
 ### 1.3 唯一の新規アーキテクチャ要素: ドロワーの即時保存＋ロールバック
@@ -101,11 +101,11 @@ sequenceDiagram
 
 | ファイル | 主題 | 主な新規/改修 |
 | --- | --- | --- |
-| [01 ドメインモデル](./design-01-domain-model.md) | データ構造 | `Payment` 拡張、`Activity.startedAtEstimated`、`Daily` 表示日付範囲、`PaymentMethod`/`ActivityPreset` 新規、中点ルール廃止、Dexie v2 |
-| [02 ビジネスルール](./design-02-business-rules.md) | 純ロジック | 配置、プロジェクト継承/ラベル、編集モード、起床フロー統合(L27/L30)、表示日付21時ルール、睡眠編集、サジェスト |
-| [03 ドロワー](./design-03-drawer.md) | 統合編集ドロワー | 即時保存＋ロールバック、配置イメージ、支払い、推定就寝ハイライト、サジェスト |
-| [04 画面・UI](./design-04-screens-ui.md) | 画面 | ダッシュボード(日付範囲)、デイリードロワー、起床フロー、タイムライン挙動 |
-| [05 プリセット](./design-05-activity-presets.md) | プリセット | `ActivityPreset` の永続化・抽出・作成フロー |
+| [01 ドメインモデル](./design-01-domain-model.md) | データ構造 | **`Daily` を境界（Separator）参照化・`DailySeparator`→`Separator` 一般化・`BoundaryRef` 廃止・親非循環/時刻帰属/連続/gap/非オーバーラップの不変条件・Dexie v3**、`Payment` 拡張、`Activity.startedAtEstimated`、`Daily` 表示日付範囲、`PaymentMethod`/`ActivityPreset` 新規、中点ルール廃止 |
+| [02 ビジネスルール](./design-02-business-rules.md) | 純ロジック | 配置(親非循環)、プロジェクト継承/見出し、編集モード、起床/就寝フロー、**睡眠↔デイリー時刻連動・アクティビティのデイリー時刻帰属**、表示日付21時ルール、サジェスト |
+| [03 ドロワー](./design-03-drawer.md) | 統合編集ドロワー | 即時保存＋ロールバック、配置イメージ、支払い、推定就寝ハイライト、サジェスト、**大見出し**、**`updateDailyTracked`** |
+| [04 画面・UI](./design-04-screens-ui.md) | 画面 | ダッシュボード(全体タップ復活/日付範囲)、**デイリードロワー簡素化(開始/終了時刻/日記)**、起床フロー、タイムライン挙動、**複数カラム/フォーカス窓/親内包**、プロジェクト見出し |
+| [05 プリセット](./design-05-activity-presets.md) | プリセット | `ActivityPreset` の永続化・抽出・作成フロー（変更なし） |
 
 ---
 
@@ -116,10 +116,10 @@ sequenceDiagram
 | TC-DDB-01〜06（ダッシュボード基本） | [04 §1](./design-04-screens-ui.md) |
 | TC-DDB-12（カレンダー日付切替連動） | [04 §1.6](./design-04-screens-ui.md) |
 | TC-DDB-13（日記複数行テキスト） | [04 §1.5](./design-04-screens-ui.md) |
-| TC-DDB-14（ダッシュボード全体タップ） | [04 §1.4](./design-04-screens-ui.md) |
-| TC-DDB-07〜11（デイリードロワー） | [04 §2](./design-04-screens-ui.md) / [02 §6](./design-02-business-rules.md) |
+| TC-DDB-14（ダッシュボード全体タップ）**【復活】** | [04 §1.3,§1.4](./design-04-screens-ui.md) |
+| TC-DDB-07〜11（デイリードロワー）※**07〜10 は時刻編集UIへ改訂要** | [04 §2](./design-04-screens-ui.md) / [02 §6.1-§6.3](./design-02-business-rules.md) |
 | TC-DLY-01,02（表示日付の21時ルール・範囲編集） | [01 §6.2](./design-01-domain-model.md) / [02 §6.7](./design-02-business-rules.md) / [04 §1.1,§2.2](./design-04-screens-ui.md) |
-| TC-DAC-01〜09（「1日を始める（起床）」フロー・分岐・推定就寝） | [02 §6.4](./design-02-business-rules.md) / [04 §4](./design-04-screens-ui.md) |
+| TC-DAC-01〜09（作成/完了/睡眠分離・カレンダー起床・24h・推定就寝）※**04/06/07 はダイアログ廃止で改訂要** | [02 §6.4](./design-02-business-rules.md) / [04 §4](./design-04-screens-ui.md) |
 | TC-TML-01,02（自動スクロール） | [04 §3.1](./design-04-screens-ui.md) |
 | TC-TLB-01〜04（プリセット） | [05](./design-05-activity-presets.md) / [04 §3.2](./design-04-screens-ui.md) |
 | TC-TLB-05,06（就寝ボタン） | [02 §6.5](./design-02-business-rules.md) / [04 §3.2](./design-04-screens-ui.md) |
@@ -132,6 +132,14 @@ sequenceDiagram
 | TC-RPL-01,02（進行中ボタン） | [04 §3.5](./design-04-screens-ui.md) / [02 §5](./design-02-business-rules.md) |
 | TC-RBK-01〜06（保存・ロールバック） | [03 §3-§5](./design-03-drawer.md) |
 | TC-SUG-01〜03（サジェスト） | [02 §7](./design-02-business-rules.md) / [03 §9](./design-03-drawer.md) |
+| **（新規TC想定）睡眠↔境界の時刻連動（②モード）** | [01 §6.1.1](./design-01-domain-model.md) / [02 §6.1](./design-02-business-rules.md) |
+| **（新規TC想定）連続/gap・共有境界の隣接連動** | [01 §6.1.2](./design-01-domain-model.md) / [02 §6.1-§6.2](./design-02-business-rules.md) |
+| **（新規TC想定）デイリー非オーバーラップ・soft-bound** | [01 §6.1.2](./design-01-domain-model.md) / [02 §6.3](./design-02-business-rules.md) |
+| **（新規TC想定）アクティビティのデイリー時刻帰属** | [01 §2.3](./design-01-domain-model.md) / [02 §6.3](./design-02-business-rules.md) |
+| **（新規TC想定）アクティビティ親の非循環** | [01 §2.2](./design-01-domain-model.md) / [02 §3.8](./design-02-business-rules.md) |
+| **（新規TC想定）境界モード①②（固定時刻/睡眠起床・排他）** | [01 §6.1.4](./design-01-domain-model.md) / [02 §6.8](./design-02-business-rules.md) |
+| **（新規TC想定）デイリードロワーのセレクタ（連動/detach）** | [02 §6.2](./design-02-business-rules.md) / [04 §2.2](./design-04-screens-ui.md) |
+| **（新規TC想定）タイムライン複数カラム/フォーカス窓/親内包** | [04 §3.6](./design-04-screens-ui.md) |
 
 ---
 
@@ -140,5 +148,15 @@ sequenceDiagram
 1. 直接プロジェクト×削除時に「配置場所も外へ」を厳密に行うか。
 2. 支払い時刻の精度（日単位 or 時分）。
 3. 「1日の支出割合」の定義（本設計: カテゴリ別構成比）。
+4. **境界モード設定の保存先**（Dexie `settings` テーブル / localStorage 等）と設定 UI の場所（[01 §6.1.4](./design-01-domain-model.md)）。
 
-> 確定済み（本改訂）: デイリー日付の中点ルール廃止（21時ルール＋保存値・L22）／起床導線の統合（「1日を始める（起床）」・L27/L30）／就寝未確定 Sleep の暫定表現（起床−6h＋`startedAtEstimated`）／child・after モードの基準完了規則（L57-58 で確定）。
+> 確定済み（Separator モデル・要件 L24-119 / ユーザー確認）:
+> - **`Daily` を境界（Separator）参照モデルへ**: `startSeparatorId`/`endSeparatorId`、開始/終了時刻は `Separator.at` から導出。`BoundaryRef`（睡眠を指す境界参照）廃止、`DailySeparator`→`Separator` 一般化。
+> - **連続と gap**: 隣接デイリーが Separator 共有＝連続（編集が両デイリーに自動反映）／非共有＝gap。未完了デイリーは soft-bound（次の開始まで暫定終端＋注意マーク）。
+> - **完了・作成・睡眠は別アクション**。就寝は記録のみ（`endSeparatorId` を立てない）。
+> - **起床はカレンダー日付で挙動が変わる**（同日＝睡眠完了のみ／翌日＝前デイリー完了＋作成）。自明なケースは確認ダイアログ無し。24h 超は前デイリー未完了で新規作成。
+> - **デイリードロワーは「開始時刻／終了時刻／日記」**＋境界セレクタ（共有＝連動／＋新規＝detach・gap、最初/最後はセレクタ無し）。
+> - **境界モードは排他のアプリ設定**（①固定時刻〔明示生成のみ〕/②睡眠起床〔既定〕）。
+> - ダッシュボード全体タップ復活（日付含む）／中点ルール廃止（21時ルール）／就寝未確定 Sleep（起床−6h＋`startedAtEstimated`）／親非循環・時刻帰属・非オーバーラップ。
+>
+> **設計原則（ユーザー確認）**: 1日は時刻で決まり、睡眠は時刻（起床〜次の起床）を決める手段。二度寝等があり睡眠時間＝単一睡眠とは限らないため、デイリーは睡眠と FK で結ばず、境界（Separator）を介して連続させる。

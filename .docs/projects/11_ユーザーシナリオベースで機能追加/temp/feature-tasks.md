@@ -13,6 +13,71 @@
 
 ---
 
+# ⚠ 本改訂（要件 staged 反映 2026-06-06）による再オープン・新規タスク
+
+> 要件 [requirements.md](../requirements.md) L24-119 の確定モデルにより、**デイリーを境界（Separator）参照モデルへ**（`startSeparatorId`/`endSeparatorId`、開始/終了時刻は `Separator.at` 導出、`BoundaryRef` 廃止、`DailySeparator`→`Separator` 一般化）、**完了/作成/睡眠を別アクション化**、**連続/gap・soft-bound**、**カレンダー起床・24h・就寝記録のみ**、**境界モード①②排他**、**デイリードロワーを開始/終了時刻＋日記＋境界セレクタ**へ。既に `[x]` 済みの一部は前提が変わるため **再オープン**。根拠は [design-00 §5](./design-00-overview.md) ほか各 design-0x。
+
+## R0. データモデル: Separator 参照化（再オープン・最優先）（design-01 §6.0-§6.1 / §8）
+- [x] 【再】`lib/domain/types.ts`: `Daily` から `startBoundary`/`endBoundary`（`BoundaryRef`）を削除し `startSeparatorId`/`endSeparatorId` を追加。`BoundaryRef`/`BoundaryKind` 削除。`DailySeparator`→`Separator`（`{id, at, source?}`）・`DailySeparatorId`→`SeparatorId` に一般化。`ResolvedDaily` は `startedAt`/`endedAt` を Separator から導出し `startKind`/`endKind` 削除 → TC-DLY / TC-DDB / TC-DAC 群の基盤
+- [x] 【再】`lib/domain/ids.ts`: `newDailySeparatorId`→`newSeparatorId`
+- [x] 【再】`lib/db/index.ts`: **version 3**（`dailies` を Separator 参照インデックス化、`separators` テーブル新設〔旧 `dailySeparators` 改称〕、`upgrade()` で `BoundaryRef`→Separator 変換、`Table`/import 整理）
+- [x] 【再】`lib/db/dailies.ts`: 作成を `startSeparatorId`（Separator 作成・共有 or 新規）/`endSeparatorId=null` へ。`startBoundary`/`endBoundary` 引数撤去
+- [x] 【新】`lib/db/separators.ts`（旧 daily-separators 改称）: Separator CRUD（共有/新規・時刻更新）
+- [x] 【再】`lib/domain/daily-boundaries.ts`: `resolveDaily` を Separator→`startedAt`/`endedAt` 導出（終了境界が無ければ次デイリーの開始境界で暫定＝soft-bound）。`date=displayStartDate`
+
+## R1. 帰属・睡眠連動・連続/gap（新規）（design-02 §6.1-§6.3 / design-01 §6.1.1-§6.1.2）
+- [x] `lib/domain/daily-sleep-link.ts`（新規）: `dailyOfActivity`（開始時刻が範囲に入る Daily・soft-bound 考慮）→ TC-DBL（帰属）
+- [x] `lib/db/dailies.ts`/`separators.ts`: 睡眠→境界 自動連動 `cascadeSleepTimeToSeparators`（②モード・起床時刻変更で一致 Separator を追従・L37）→ TC-DLN（睡眠連動）
+- [x] 連続/gap 判定・**共有境界の編集は両デイリーに自動反映**（Separator が単一の真実なので cascade 不要・L42）→ TC-DCN/TC-DAJ
+- [x] 非オーバーラップ／soft-bound（未完了は次の開始まで暫定終端＋注意マーク）検証 → TC-DOV
+
+## R2. アクティビティ親の非循環（新規）（design-01 §2.2 / design-02 §3.8）
+- [x] `lib/domain/activity-placement.ts`: `assertNoParentCycle(targetId, nextParentId, byId)`。配置/親変更の保存前に必ず通す → TC-ACY
+
+## R3. デイリードロワー再構成（再オープン）（design-04 §2 / design-02 §6.2 / design-03 §5）
+- [x] 【再】`components/daily/daily-drawer.tsx`: 睡眠中心 UI を撤去し **「開始時刻/終了時刻/日記」＋境界セレクタ＋大見出し** へ → TC-DDB-07,08,10
+  - 注（2026-06-07 修正）: 当初 `[x]` だったが **境界セレクタは未実装**（素の時刻入力のみ）だった。今回フル実装:
+    開始「前のデイリーの終了／＋新規追加」・終了「次のデイリーの開始／＋新規追加」（共有=連動／＋新規=detach・gap）、
+    最初/最後はセレクタ無し、進行中の終了時刻指定で完了。`findAdjacentDailies`（daily-boundaries）/
+    `updateDailySeparatorRefTracked`（db/dailies）を追加。テスト: daily-drawer.integration の §6.2 群。
+  - 併せて時刻入力の **タイムゾーンずれ**（表示=ローカル / 保存=UTC の不整合）と終了時刻の基準日バグを修正。
+  - 未対応: 境界時刻変更時の **睡眠連動確認**（②モード・L86）は別途。
+- [x] `lib/db/dailies.ts`/`activities.ts`: `updateDailyTracked`（境界 Separator の時刻/日記 tracked 保存）→ TC-DDB-10 / TC-DDB-09
+- [x] 【再】終了境界未設定（進行中）時の点線プレースホルダ／指定で完了（睡眠は作らない）→ TC-DDB-09
+- [x] 推定就寝ハイライトは「一致睡眠の連動更新確認」内に表示 → TC-DAC-08
+
+## R4. 作成/完了フロー（再オープン・カレンダー起床・24h）（design-02 §6.4-§6.5 / design-04 §4）
+- [x] 【再】`startDayByWakeUp({branch,sleepId?,at},session)`: カレンダー起床に応じて 睡眠完了/暫定作成・前デイリー完了（`endSeparatorId` 設定）・今日作成（`startSeparatorId`・共有 or 新規 Separator）→ TC-DAC-02,05
+- [x] `completeDaily({dailyId,at,share?},session)`: ダッシュボードからの完了（共有＝連動／新規＝detach・gap）
+- [x] カレンダー起床の挙動（同日＝睡眠完了のみ／翌日＝完了＋作成）・24h 超は前デイリー未完了で新規作成（注意マーク）。**確認ダイアログは出さない** → TC-DAC-04,06,07 改訂
+- [x] 【再】`addStandaloneSeparator`/`endDayByBedtime` 廃止（@deprecated マーク済み）
+
+## R5. ダッシュボード全体タップ復活（design-04 §1.3-§1.4）
+- [x] ダッシュボード下部全域タップ → デイリードロワー（デイリーなしは起床フロー）。**日付も対象** → TC-DDB-14（**復活**）
+
+## R6. タイムライン上のプロジェクトを「見出し」へ（design-02 §4.2 / design-04 §3.4）
+- [x] プロジェクト表示を **見出し**（時刻なし）に。連続同一プロジェクトは見出し1つにまとめる → TC-PRJ-02〜05,07
+
+## R7. ドロワー大見出し（design-03 §6 / design-04 §2）
+- [x] アクティビティドロワー: アクティビティ名欄を最上部の大見出しに。デイリードロワー: 日付・曜日を大見出しに → TC-DRW
+
+## R8. デイリー境界モード設定（①固定時刻/②睡眠起床・排他）（design-01 §6.1.4 / design-02 §6.8）
+依存: R0
+- [x] 設定の保持: `dailyBoundaryMode` / `dailyFixedBoundaryTime`（localStorage, `lib/settings.ts`）
+- [x] `lib/db/dailies.ts`: `startDayByFixedTime({at},session)`（①・固定時刻で開始境界 Separator・明示生成のみ・睡眠連動なし）→ TC-DBM
+- [x] 設定 UI（①/②排他選択＋①の固定時刻, `app/settings/boundary-mode-setting.tsx`）。①選択時は「記録を開始」を固定時刻作成に切替
+- [x] 既定は②睡眠起床（§6.4 の起床フロー）
+
+## E12. タイムライン複数カラム・フォーカス窓・親内包（新規・大）（design-04 §3.6）
+依存: E10（タイムライン挙動）
+- [ ] `lib/domain/timeline-columns.ts`（新規）: `buildTimelineColumns`（重なり→カラム分割・親内包・プロジェクト境界分離）→ TC-TLC
+- [ ] `components/timeline/activity-card.tsx`: 親カード内包・カード内カラム窓
+- [ ] `components/timeline/timeline.tsx` + `timelineFocusColumnAtom`: フォーカス窓（隣接は存在のみ・タップで入替）→ TC-TLC
+
+> **テストケース改訂が必要（test-cases.md）**: 本改訂は要件→設計を変えたため、TDD の前提となる test-cases も更新が必要。下記「テストケース改訂メモ」を参照（要ユーザー確認のうえ test-cases.md を改訂）。
+
+---
+
 ## インフラ整備
 
 - [x] vitest.config.ts に `@vitejs/plugin-react` を追加（React is not defined 修正）
@@ -25,6 +90,8 @@
 
 ## E0. 基盤データモデル・スキーマ（design-01）
 依存: なし（最優先）
+
+> ⚠ **本改訂で Daily 関連は前提変更**: 下記の `Daily` 型・`db/index.ts`（v2）は **R0 で再実装**（Separator 参照化・v3・`DailySeparator`→`Separator` 一般化）。`Payment`/`Activity`/プリセット/支払い方法の加算は有効のまま。
 
 - [x] `lib/domain/types.ts`: `Payment` に `methodId?: PaymentMethodId` / `note?: string` 追加 → TC-PAY-04
 - [x] `lib/domain/types.ts`: `Activity` に `startedAtEstimated?: boolean` 追加 → TC-DAC-08
@@ -50,6 +117,8 @@
 ## E2. 「1日を始める（起床）」フロー統合（design-02§6.4 / design-04§4）
 依存: E0, E1, E4（作成後にデイリードロワーを開くため）
 
+> ⚠ **本改訂で前提変更（R4）**: 確認ダイアログ（`start-day-dialog`）は **廃止**し、意図はカレンダー日付（同日/翌日）で表現、24h 超は前デイリー未完了で新規作成。`startDayByWakeUp*` は Separator 参照＋前デイリー完了（`endSeparatorId`）へ作り直す。下記 `[x]` は R4 で再実装。
+
 - [x] `lib/domain/sleep-helpers.ts`（新規）: 「前回の就寝あり/なし」判定 `findOngoingSleep` → TC-DAC-04,07
 - [x] `lib/domain/sleep-helpers.ts`: 「最後の就寝から24時間以内」判定 `isWithin24h` → TC-DAC-06
 - [x] `lib/db/dailies.ts`: `startDayByWakeUpNewSleep`（推定就寝 = 起床−6h・`startedAtEstimated=true`）→ TC-DAC-08
@@ -72,7 +141,9 @@
 ## E4. デイリードロワー（design-04§2 / design-02§6.1-6.3）
 依存: E0, E1, E5（DrawerSession 流用）
 
-- [x] `components/drawer/daily-drawer.tsx`: 前回の睡眠・起床時間・次の睡眠の表示 → TC-DDB-07
+> ⚠ **本改訂で全面再構成（R3）**: 睡眠中心 UI（前回/次の睡眠・起床時間）を撤去し「開始時刻/終了時刻/日記＋大見出し」へ。下記 `[x]` の睡眠表示・編集系は **R3 で作り直し**、TC-DDB-07〜10 は test-cases.md の改訂が必要（下記メモ参照）。
+
+- [x] `components/drawer/daily-drawer.tsx`: 前回の睡眠・起床時間・次の睡眠の表示 → TC-DDB-07 ※**R3で撤去・再構成**
 - [x] 睡眠情報の下に日記編集（`Daily.body`）→ TC-DDB-08
 - [x] 起床/就寝時刻の編集 = Sleep の `startedAt`/`endedAt` 更新（`*Tracked`）→ TC-DDB-10
 - [x] 睡眠なし時の点線プレースホルダ →「起床/就寝を記録」フロー → TC-DDB-09
@@ -157,14 +228,14 @@
 | TC-DDB-04 | 日付・日記・起床/就寝・支出割合表示 | [x] | E3 |
 | TC-DDB-05 | 日記タップでデイリードロワーオープン | [x] | E3 |
 | TC-DDB-06 | 起床/就寝タップでデイリードロワーオープン | [x] | E3 |
-| TC-DDB-07 | ドロワー上部に前回の睡眠・起床時間・次の睡眠表示 | [x] | E4 |
-| TC-DDB-08 | 睡眠情報下に日記編集表示 | [x] | E4 |
-| TC-DDB-09 | 睡眠データなし時、点線プレースホルダ | [x] | E4 |
-| TC-DDB-10 | ドロワー上部の起床/就寝時刻を編集できる | [x] | E4 |
+| TC-DDB-07 | ~~前回の睡眠・起床時間・次の睡眠表示~~→**開始/終了時刻表示**（要改訂）| [~] | E4/R3 |
+| TC-DDB-08 | 時刻の下に日記編集表示（要改訂: 睡眠→時刻）| [~] | E4/R3 |
+| TC-DDB-09 | 終了時刻未設定（進行中）時、点線プレースホルダ（要改訂）| [~] | E4/R3 |
+| TC-DDB-10 | 開始/終了時刻を編集できる（要改訂: 睡眠→Daily時刻＋連動確認）| [~] | E4/R3 |
 | TC-DDB-11 | タイムライン上の起床/就寝タップで同様のドロワー | [x] | E4 |
 | TC-DDB-12 | 週・月カレンダーで別日を選択すると日記が連動 | [x] | E3 |
 | TC-DDB-13 | 日記は複数行テキスト表示（バッジ廃止）| [x] | E3 |
-| TC-DDB-14 | ダッシュボード全体タップでデイリードロワー | [x] | E3 |
+| TC-DDB-14 | ダッシュボード全体タップでデイリードロワー（**復活・日付含む**）| [x] | E3/R5 |
 
 ## デイリーの表示日付（TC-DLY）
 
@@ -181,8 +252,8 @@
 | TC-DAC-02 | タップでデイリー作成＋デイリードロワー | [x] | E2 |
 | TC-DAC-03 | デイリーありの日はボタン非表示 | [x] | E2 |
 | TC-DAC-04 | 最新睡眠が未完了→「前回の就寝から起床します」確認 | [x] | E2 |
-| TC-DAC-05 | 「はい」で最後の就寝が起床完了＋開始境界に | [x] | E2 |
-| TC-DAC-06 | 24時間超のみ「別の就寝から起床」表示＋新規睡眠 | [x] | E2 |
+| TC-DAC-05 | 翌日起床で最後の就寝が起床完了＋前デイリー完了＋今日作成（開始境界＝起床時刻）| [~] | E2/R4 |
+| TC-DAC-06 | ~~24時間超のみ「別の就寝から起床」~~→**24h超は前デイリー未完了で新規作成（gap・注意マーク）**（ダイアログ廃止・要改訂）| [~] | E2/R4 |
 | TC-DAC-07 | 最新睡眠が完了済/なし→「就寝がありません」確認 | [x] | E2 |
 | TC-DAC-08 | 就寝時刻は起床−6hで暫定入力・推定ハイライト | [x] | E2/E4 |
 | TC-DAC-09 | 起床フローのキャンセルでロールバック | [x] | E2 |
@@ -293,6 +364,32 @@
 ---
 
 ## 備考・要再確認
-- **全87テストがPASS（exit code 0）を確認済み（2026-06-01時点）**。
+- **全87テストがPASS（exit code 0）を確認済み（2026-06-01時点）**。ただし下記「本改訂」で前提が変わったテスト（TC-DDB-07〜10 / TC-DAC-05 等）は **赤化させて作り直す**想定。
 - TC-DLY-02 は表示日付範囲の判定ロジック・テストは緑だが、DailyDrawer 内の範囲ピッカー UI は未実装。
 - `CreateSheet` は EmptyDay の「記録を開始」経由でのみ残存。E5 の「完全削除」タスクとして残す。
+
+## テストケース改訂メモ（test-cases.md・要ユーザー確認）
+
+本改訂は要件→設計を変えたため、TDD の起点 `test-cases.md` も更新が必要。**実装前に test-cases.md を改訂**する（req-tdd: 要件→設計→テストケース→実装）。
+
+**改訂（既存TCの書き換え）**
+- TC-DDB-07: 「前回の睡眠・起床時間・次の睡眠表示」→「**ドロワー上部に開始時刻・終了時刻（境界）を表示**」。
+- TC-DDB-08: 「睡眠情報の下に日記」→「**時刻の下に日記**」。
+- TC-DDB-09: 「睡眠データなし時プレースホルダ」→「**終了境界未設定（進行中）時に点線プレースホルダ**」。
+- TC-DDB-10: 「起床/就寝時刻を編集」→「**境界（Separator）の開始/終了時刻を編集。セレクタで共有（連動）/＋新規（detach・gap）。一致睡眠があれば連動変更を確認**」。
+- TC-DDB-14: 「廃止」を取り消し **復活**（日付・日記・開始/終了時刻を含むダッシュボード全体タップ）。
+- TC-DAC-02/05: 「開始境界が睡眠」→「**開始境界（Separator）＝起床時刻（一致睡眠の `endedAt` と同値）**」。
+- TC-DAC-04/06/07: **確認ダイアログ廃止**。意図はカレンダー日付（同日/翌日）で表現、24h 超は前デイリー未完了で新規作成（gap）に改訂。
+
+**新規TC（要追加）**
+- TC-DLN（睡眠連動）: ②モードで睡眠の起床時刻を変えると一致する境界（→参照デイリー）が自動追従。境界編集では既定で睡眠を変えない（要件「境界（セパレータ）」「②睡眠起床」節）。
+- TC-DBL（帰属）: アクティビティは開始時刻が入るデイリーに帰属（未完了は次の開始まで暫定）（「アクティビティとデイリー」節）。
+- TC-DOV（非オーバーラップ）: デイリー同士の時間範囲は重ならない（「境界（セパレータ）」節）。
+- TC-ACY（親非循環）: 自己親・循環する親設定は拒否（「アクティビティ」節）。
+- TC-TLC（カラム）: 時間が重なるアクティビティは複数カラム／親カード内包／プロジェクト境界で分離／フォーカス窓（隣接は存在のみ・タップで入替）（「タイムライン上のアクティビティ」節）。
+- TC-DCN（連続/gap）: 隣接デイリーが境界を共有するとき連続（共有境界の編集が両デイリーに反映）。共有しなければ gap（「境界（セパレータ）」節）。
+- TC-DBM（境界モード）: 排他設定で①固定時刻／②睡眠起床を切替。①は明示生成のみ・固定時刻初期値・睡眠連動なし（「境界モード」節）。
+- TC-DEB（就寝で終えない）: 「1日を終える（就寝）」は就寝アクティビティを作るがデイリーの終了境界（`endSeparatorId`）は設定しない。完了は翌日起床 or ダッシュボードで（「1日を終える」「デイリーの完了」節）。
+- TC-DSB（soft-bound）: 24h 超で未完了のまま作成された前デイリーは「次の開始まで」を暫定終端として扱い注意マークが付く。
+
+> いずれも「要件のみをテストにする」（[req-tdd SKILL](../../../../.claude/skills/req-tdd/SKILL.md)）方針に従い、設計固有の内部実装はテストにしない。

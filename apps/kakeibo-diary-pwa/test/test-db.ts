@@ -41,6 +41,13 @@ export async function setupTestDb(): Promise<KakeiboDB> {
 
 /** テスト用のDBを削除して初期化する。 */
 export async function cleanupTestDb(testDb: KakeiboDB): Promise<void> {
+  // React アンマウント後も残る liveQuery / fire-and-forget の書き込み（例: 起床フロー）が
+  // DB クローズ後に発火すると DatabaseClosedError（未処理リジェクト）となり、
+  // 並列フルラン時に無関係なテストを巻き込んで失敗させる（テストインフラ起因）。
+  // DB を削除する前に保留中の非同期処理を排出して沈静化する。
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   await testDb.delete();
   __setDbForTests(null);
 }

@@ -11,6 +11,7 @@ import {
   buildActivity,
   buildActivityType,
   buildDaily,
+  buildSeparator,
   buildPaymentLabel,
   seedDailyWithSleep,
 } from "./fixtures";
@@ -19,6 +20,7 @@ import type {
   ActivityTypeId,
   DailyId,
   PaymentLabelId,
+  SeparatorId,
 } from "@/lib/domain/types";
 
 let testDb: KakeiboDB;
@@ -114,9 +116,8 @@ describe("DailyDashboard integration", () => {
 
     renderWithProviders(<DailyPage />);
 
+    // 睡眠履歴が0件かつ睡眠タイプあり → ダイアログなしで自動作成してドロワーが開く
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    // 前回の就寝が無い → 「就寝がありません。作成しますか？」
-    await userEvent.click(await screen.findByRole("button", { name: "作成しない" }));
 
     expect(await screen.findByText("日記")).toBeInTheDocument();
     await waitFor(async () => {
@@ -149,21 +150,29 @@ describe("DailyDashboard integration", () => {
       startedAt: "2026-05-29T23:30:00.000Z",
       endedAt: null,
     });
+    const sepA = buildSeparator({ id: "sep-a" as SeparatorId, at: "2026-05-28T06:30:00.000Z", source: "wake" });
+    const sepShared = buildSeparator({ id: "sep-shared" as SeparatorId, at: "2026-05-29T06:30:00.000Z", source: "wake" });
+    const sepB = buildSeparator({ id: "sep-b" as SeparatorId, at: "2026-05-29T23:30:00.000Z", source: "wake" });
     const dailyA = buildDaily({
       id: "daily-a" as DailyId,
       body: "Aの日記",
-      startBoundary: { kind: "wake", refId: aPrev.id },
-      endBoundary: { kind: "wake", refId: shared.id },
+      startSeparatorId: sepA.id,
+      endSeparatorId: sepShared.id,
+      displayStartDate: "2026-05-28",
+      displayEndDate: "2026-05-28",
     });
     const dailyB = buildDaily({
       id: "daily-b" as DailyId,
       body: "Bの日記",
-      startBoundary: { kind: "wake", refId: shared.id },
-      endBoundary: { kind: "wake", refId: bNext.id },
+      startSeparatorId: sepShared.id,
+      endSeparatorId: sepB.id,
+      displayStartDate: "2026-05-29",
+      displayEndDate: "2026-05-29",
     });
 
     await testDb.activityTypes.add(sleepType);
     await testDb.activities.bulkAdd([aPrev, shared, bNext]);
+    await testDb.separators.bulkAdd([sepA, sepShared, sepB]);
     await testDb.dailies.bulkAdd([dailyA, dailyB]);
 
     // focusedDate の既定はモジュール読込時の実日付になるため、表示日を明示注入する。
@@ -188,14 +197,14 @@ describe("DailyDashboard integration", () => {
     expect(screen.getByText("2行目")).toBeInTheDocument();
   });
 
-  it("TC-DDB-14（廃止）: ダッシュボード全体タップは無効になっており、日付テキストをタップしてもドロワーは開かない", async () => {
+  it("TC-DDB-14: ダッシュボード全体（カレンダーより下部）をタップするとデイリードロワーが開く【復活】", async () => {
     await seedDailyWithSleep(testDb);
 
     renderWithProviders(<DailyPage />);
 
-    // 日付テキストはタップ可能な要素ではなくなった（【修正】TC-DDB-14廃止）
+    // 日付テキスト（TEST_DATE）をタップ → デイリードロワーが開く（TC-DDB-14 復活）
     await userEvent.click(await screen.findByText(TEST_DATE));
-    expect(screen.queryByText("日記")).not.toBeInTheDocument();
+    expect(await screen.findByText("日記")).toBeInTheDocument();
   });
 
   it("TC-DDB-13-empty: 日記がない場合、ダッシュボードに『まだ日記はありません』が半透明表示される", async () => {

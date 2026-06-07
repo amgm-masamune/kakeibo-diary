@@ -6,8 +6,8 @@ import { setupTestDb, cleanupTestDb } from "@/test/test-db";
 import DailyPage from "@/app/page";
 import { focusedDateAtom } from "@/state/ui";
 import { renderWithProviders } from "./render";
-import { buildActivity, buildActivityType, buildDaily } from "./fixtures";
-import type { ActivityId, ActivityTypeId, Daily, DailyId } from "@/lib/domain/types";
+import { buildActivity, buildActivityType, buildDaily, buildSeparator } from "./fixtures";
+import type { ActivityId, ActivityTypeId, Daily, DailyId, SeparatorId } from "@/lib/domain/types";
 
 // 設計で追加予定の表示日付範囲フィールド（本番 types 未変更のためテスト側で参照する）。
 type DailyWithDisplay = Daily & { displayStartDate?: string; displayEndDate?: string };
@@ -36,8 +36,8 @@ describe("デイリーの表示日付 integration", () => {
 
     renderWithProviders(<DailyPage />);
 
+    // 睡眠履歴が0件かつ睡眠タイプあり → ダイアログなしで自動作成
     await userEvent.click(await screen.findByRole("button", { name: "1日を始める（起床）" }));
-    await userEvent.click(await screen.findByRole("button", { name: "作成しない" }));
 
     await waitFor(async () => {
       const dailies = (await testDb.dailies.toArray()) as DailyWithDisplay[];
@@ -56,11 +56,12 @@ describe("デイリーの表示日付 integration", () => {
       startedAt: "2026-05-27T21:00:00.000Z",
       endedAt: "2026-05-28T06:00:00.000Z",
     });
+    const sepRange = buildSeparator({ id: "sep-range" as SeparatorId, at: "2026-05-28T06:00:00.000Z", source: "wake" });
     const rangeDaily: DailyWithDisplay = {
       ...buildDaily({
         id: "daily-range" as DailyId,
         body: "範囲日記",
-        startBoundary: { kind: "wake", refId: sleep.id },
+        startSeparatorId: sepRange.id,
       }),
       displayStartDate: "2026-05-28",
       displayEndDate: "2026-05-29",
@@ -73,14 +74,16 @@ describe("デイリーの表示日付 integration", () => {
       startedAt: "2026-05-31T06:00:00.000Z",
       endedAt: null,
     });
+    const sepOther = buildSeparator({ id: "sep-other" as SeparatorId, at: "2026-05-31T06:00:00.000Z", source: "wake" });
     const otherDaily = buildDaily({
       id: "daily-other" as DailyId,
       body: "別の日記",
-      startBoundary: { kind: "wake", refId: otherSleep.id },
+      startSeparatorId: sepOther.id,
     });
 
     await testDb.activityTypes.add(sleepType);
     await testDb.activities.bulkAdd([sleep, otherSleep]);
+    await testDb.separators.bulkAdd([sepRange, sepOther]);
     await testDb.dailies.bulkAdd([rangeDaily as Daily, otherDaily]);
 
     // 範囲の末日（開始日ではない 2026-05-29）を表示

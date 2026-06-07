@@ -81,11 +81,15 @@ stateDiagram-v2
 interface DrawerSession {
   // 触れた行ごとの「開いた時点の値」。null = 開いた時点で存在しなかった（= 新規作成された）
   originals: Map<ActivityId, Activity | null>;
-  // 触れたデイリー/セパレータの pre-image（デイリードロワー用）
+  // 触れたデイリーの pre-image（デイリードロワー / 起床フロー用）。
   originalDailies: Map<DailyId, Daily | null>;
-  originalSeparators: Map<DailySeparatorId, DailySeparator | null>;
+  // 触れた境界（Separator）の pre-image。デイリーの開始/終了時刻編集は Separator.at の更新であり、
+  // 共有境界の連動も Separator 1件の更新で起きるため、その復元に必要（[01 §6.0](./design-01-domain-model.md)）。
+  originalSeparators: Map<SeparatorId, Separator | null>;
 }
 ```
+
+> **【Separator モデル】**: デイリーの開始/終了時刻編集・起床/完了フローは **Separator（境界）の更新/新規作成**を伴うため、`originalSeparators` で pre-image を退避する。共有境界の編集は Separator 1件の更新なので、ロールバックも 1件の復元で隣接デイリー双方に戻る。`originals`（睡眠アクティビティ）/`originalDailies`（デイリー本体）と合わせて過不足なく復元できる。
 
 ルール:
 - ある行を **初めて書き換える直前**に、現在の DB 値を `originals` に記録（既に記録済みならスキップ）。
@@ -98,7 +102,7 @@ interface DrawerSession {
 | create（after） | 新規 Activity を初期状態で **DB に作成**（TC-RBK-03）。基準 anchor を完了（endedAt=新規startedAt, [02 §3.4](./design-02-business-rules.md)）（TC-RBK-05/06） | 新規 id→null、anchor→旧値 |
 | create（child） | 新規 Activity を作成（anchor は完了させない） | 新規 id→null |
 | edit | 既存値を読み込むだけ（DB 変更なし） | （書き換え時に遅延記録） |
-| createSleep | 就寝 Activity を作成 | 新規 id→null（境界変化で影響したデイリーも） |
+| createSleep | 就寝 Activity を作成するのみ（デイリーの `endSeparatorId` は設定しない・[02 §6.5](./design-02-business-rules.md)） | 新規 id→null |
 
 ### 4.3 確定（コミット）
 
@@ -138,7 +142,7 @@ rollback(session):
   for (id, original) of session.originals:
      if original === null: db.activities.delete(id)     // 新規作成を取り消し
      else:                 db.activities.put(original)   // pre-image を書き戻し（endedAt 含む, TC-RBK-05）
-  同様に originalDailies / originalSeparators を復元
+  同様に originalDailies（startSeparatorId/endSeparatorId/body/displayDate）・originalSeparators（at）を put/delete で復元
 ```
 
 `useLiveQuery` が pre-image を拾い、UI は開いた時点の状態に戻る。
@@ -167,6 +171,14 @@ rollback(session):
 saveActivityDraftTracked(input, session): Promise<ActivityId>
 completeActivityTracked(id, endedAtIso, session): Promise<void>
 deleteActivityTracked(id, session): Promise<void>
+
+// デイリードロワー用（[04 §2](./design-04-screens-ui.md) / [02 §6.2](./design-02-business-rules.md)）。
+// Daily 本体（startSeparatorId/endSeparatorId/body/displayDate）を更新。pre-image は session.originalDailies へ。
+updateDailyTracked(id, patch, session): Promise<void>
+// 境界（Separator）の時刻更新 or 新規作成（共有境界の連動は 1件の更新で両デイリーに反映）。pre-image は session.originalSeparators へ。
+// 睡眠連動（境界→睡眠）は確認結果を受けて任意の cascadeSleep を併せて tracked 更新。
+updateSeparatorTracked(id, patch, session, opts?: { cascadeSleep?: { sleepId, patch } }): Promise<void>
+createSeparatorTracked(input, session): Promise<SeparatorId>
 ```
 
 - トランザクション内で、`put`/`update` 対象（target・`constraint.updates` の各行・pendingChildren）について、未記録なら現在値を読み出し `session.originals` に入れてから書く。
@@ -213,6 +225,11 @@ deleteActivityTracked(id, session): Promise<void>
 ```
 
 面積コントラスト（TC-DRW-01）: アクティビティ名・メモは大面積、種類チップ・時刻は小面積、配置イメージは中面積。
+
+> **大見出し（L141-145・【追加】）**: ドロワー最上部は **操作対象を示す大見出し**を明示し、何のドロワーか一目で分かるようにする。
+> - **アクティビティ編集/作成ドロワー** → **アクティビティ名の入力欄**を大見出し（最大面積）として扱う。プレースホルダ・タイトル兼用で、ドロワーを開いた瞬間に「何を編集しているか」が分かる。
+> - **デイリードロワー** → **デイリーの日付・曜日**を大見出しにする（[04 §2](./design-04-screens-ui.md)）。
+> 大見出しは × 閉じるボタン（最上部・TC-DRW-02）の直下に置く。
 
 > **推定就寝時刻のハイライト**: 編集対象が Sleep で `startedAtEstimated=true`（起床フローで自動入力・[01 §2.1](./design-01-domain-model.md)）の場合、開始時刻フィールドを **オレンジ・ハイライト**（§7 の更新箇所オレンジと同系統トークン）で「推定・要確認」と示す。ユーザーが開始時刻を編集すると `startedAtEstimated=false` でハイライト解除。起床フロー自体はデイリードロワー（[04 §4](./design-04-screens-ui.md)）で扱い、本ドロワーでも Sleep 編集時に同じハイライト規則を適用する。
 

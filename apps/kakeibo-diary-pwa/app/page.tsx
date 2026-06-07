@@ -3,14 +3,14 @@ import { useMemo, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { completeActivity } from "@/lib/db/activities";
-import { startDayByWakeUpNewSleep } from "@/lib/db/dailies";
+import { completeActivity, newDrawerSession, rollbackSession } from "@/lib/db/activities";
+import { startDayByWakeUp, startDayByFixedTime } from "@/lib/db/dailies";
+import { readBoundaryMode, readFixedBoundaryTime, buildFixedBoundaryAt } from "@/lib/settings";
 import { MonthHero } from "@/components/daily/month-hero";
 import { WeekStrip } from "@/components/daily/week-strip";
 import { MonthCalendar } from "@/components/daily/month-calendar";
 import { DailySummary } from "@/components/daily/daily-summary";
 import { EmptyDay } from "@/components/daily/empty-day";
-import { StartDayDialog } from "@/components/daily/start-day-dialog";
 import { DailyDrawer } from "@/components/daily/daily-drawer";
 import { Timeline } from "@/components/timeline/timeline";
 import { TimelineFooter } from "@/components/timeline/timeline-footer";
@@ -57,10 +57,8 @@ export default function DailyPage() {
   const setDefaultTypeId = useSetAtom(createSheetDefaultTypeIdAtom);
   const [dailyDrawerOpen, setDailyDrawerOpen] = useAtom(dailyDrawerOpenAtom);
 
-  const [startDayDialogOpen, setStartDayDialogOpen] = useState(false);
-  // 起床フローで作成したデイリーと睡眠のIDを保持（キャンセル時のロールバック用）
-  const [pendingDailyId, setPendingDailyId] = useState<string | null>(null);
-  const [pendingSleepId, setPendingSleepId] = useState<string | null>(null);
+  // 起床フローのセッション（DrawerSession でロールバック）
+  const [wakeUpSession, setWakeUpSession] = useState<ReturnType<typeof newDrawerSession> | null>(null);
 
   // プリセット追加モーダルの状態
   const [addPresetOpen, setAddPresetOpen] = useState(false);
@@ -85,31 +83,10 @@ export default function DailyPage() {
     [activityTypes],
   );
 
-  // 現デイリーの境界睡眠アクティビティを取得する
-  const sleepPrevId = data.daily?.startBoundary.kind === "wake"
-    ? data.daily.startBoundary.refId
-    : null;
-  const sleepNextId = data.daily?.endBoundary?.kind === "wake"
-    ? data.daily.endBoundary.refId
-    : null;
-
-  const boundaryActivities = useLiveQuery(
-    async () => {
-      const ids = ([sleepPrevId, sleepNextId] as (string | null)[]).filter(Boolean) as string[];
-      if (ids.length === 0) return [] as Activity[];
-      return db().activities.where("id").anyOf(ids).toArray();
-    },
-    [sleepPrevId, sleepNextId],
-  ) ?? [] as Activity[];
-
-  const sleepPrev = useMemo<Activity | null>(
-    () => boundaryActivities.find((a) => a.id === sleepPrevId) ?? null,
-    [boundaryActivities, sleepPrevId],
-  );
-  const sleepNext = useMemo<Activity | null>(
-    () => boundaryActivities.find((a) => a.id === sleepNextId) ?? null,
-    [boundaryActivities, sleepNextId],
-  );
+  // 新モデル(Separator参照)では境界から睡眠を直接引けないため null を返す
+  // R1 以降で境界時刻に一致する睡眠の逆引きを実装予定
+  const sleepPrev: Activity | null = null;
+  const sleepNext: Activity | null = null;
 
   // 睡眠タイプIDセット（複数タイプに対応）
   const sleepTypeIds = useMemo<Set<string>>(() => {
@@ -206,59 +183,61 @@ export default function DailyPage() {
 
   /**
    * 「1日を始める（起床）」をタップ。
-   * Sleep が1件も存在しない場合はダイアログを出さず自動作成（TC-DAC-07-auto）。
-   * 睡眠履歴がある場合はダイアログを開く。
+   * カレンダー日付（focusedDate vs today）で branch を決定し、
+   * ダイアログなしで直接デイリーを作成する（TC-DAC-02, 05, 06, 07）。
+   * - 同日（focusedDate === today）: 未完了睡眠を完了するだけ
+   * - 翌日（focusedDate > today or focusedDate !== today）: 前デイリー完了 + 今日を作成
+   */
+  /**
+   * 「1日を始める（起床）」をタップ。
+   * EmptyDay（その日にデイリーが存在しない）からの起動なので常に nextDay 扱い。
+   *
+   * 境界モードに応じて分岐:
+   * - ①固定時刻（"fixed"）: 設定の固定時刻でデイリーを作成（睡眠連動なし・TC-DBM-02）
+   * - ②睡眠起床（"wake"）: 未完了睡眠完了 or 暫定睡眠作成 + 前デイリー完了 + 今日作成
    */
   async function handleStartDay(): Promise<void> {
-    if (sleepActivitiesAll.length === 0 && sleepTypeId) {
-      const now = new Date().toISOString();
-      const { dailyId, sleepId } = await startDayByWakeUpNewSleep(
-        sleepTypeId as ActivityTypeId,
-        now,
-      );
-      handleStartDayConfirm(dailyId, sleepId);
+    const now = new Date().toISOString();
+    const session = newDrawerSession();
+    const boundaryMode = readBoundaryMode();
+
+    let dailyId: string | null;
+
+    if (boundaryMode === "fixed") {
+      // ①固定時刻モード: 固定時刻でデイリー作成（睡眠連動なし）
+      const fixedTime = readFixedBoundaryTime();
+      const date = focusedDate;
+      const at = buildFixedBoundaryAt(date, fixedTime);
+      dailyId = await startDayByFixedTime({ at }, session);
     } else {
-      setStartDayDialogOpen(true);
+      // ②睡眠起床モード（既定）
+      dailyId = await startDayByWakeUp(
+        {
+          branch: "nextDay",
+          sleepId: latestOngoingSleep?.id,
+          at: now,
+        },
+        session,
+      );
+    }
+
+    if (dailyId) {
+      setWakeUpSession(session);
+      setDailyDrawerOpen(true);
     }
   }
 
-  /** 起床フロー完了: デイリーと睡眠IDを保持してドロワーを開く（TC-DAC-09: キャンセル時ロールバック用）。 */
-  function handleStartDayConfirm(dailyId: string, sleepId?: string): void {
-    setPendingDailyId(dailyId);
-    setPendingSleepId(sleepId ?? null);
-    setStartDayDialogOpen(false);
-    setDailyDrawerOpen(true);
-  }
-
-  /** 起床フローキャンセル: 作成済みのデイリー・睡眠を削除してロールバック。 */
-  async function handleStartDayCancel(): Promise<void> {
-    setStartDayDialogOpen(false);
-    if (pendingDailyId) {
-      await db().dailies.delete(pendingDailyId);
-      setPendingDailyId(null);
-    }
-    if (pendingSleepId) {
-      await db().activities.delete(pendingSleepId);
-      setPendingSleepId(null);
-    }
-  }
-
-  /** DailyDrawer 完了（確定）: pendingID をクリアするだけ。デイリーは削除しない。 */
+  /** DailyDrawer 完了（確定）: セッションをクリアするだけ（デイリーは削除しない）。 */
   function handleDailyDrawerDone(): void {
-    setPendingDailyId(null);
-    setPendingSleepId(null);
+    setWakeUpSession(null);
   }
 
-  /** DailyDrawer キャンセル（TC-DAC-09）: 起床フローで作成したデイリー・睡眠を削除してロールバック。 */
+  /** DailyDrawer キャンセル（TC-DAC-09）: セッションをロールバックして全変更を元に戻す。 */
   async function handleDailyDrawerClose(): Promise<void> {
     setDailyDrawerOpen(false);
-    if (pendingDailyId) {
-      await db().dailies.delete(pendingDailyId);
-      setPendingDailyId(null);
-    }
-    if (pendingSleepId) {
-      await db().activities.delete(pendingSleepId);
-      setPendingSleepId(null);
+    if (wakeUpSession) {
+      await rollbackSession(wakeUpSession);
+      setWakeUpSession(null);
     }
   }
 
@@ -401,20 +380,9 @@ export default function DailyPage() {
 
       <DailyDrawer
         daily={data.daily}
-        sleepPrev={sleepPrev}
-        sleepNext={sleepNext}
+        allDailies={data.allDailies}
         onDone={handleDailyDrawerDone}
         onClose={() => void handleDailyDrawerClose()}
-      />
-
-      {/* 起床フローダイアログ */}
-      <StartDayDialog
-        open={startDayDialogOpen}
-        latestSleep={latestOngoingSleep}
-        sleepTypeId={sleepTypeId}
-        now={new Date().toISOString()}
-        onConfirm={handleStartDayConfirm}
-        onCancel={() => void handleStartDayCancel()}
       />
 
       {/* プリセット追加モーダル（TC-TLB-02） */}

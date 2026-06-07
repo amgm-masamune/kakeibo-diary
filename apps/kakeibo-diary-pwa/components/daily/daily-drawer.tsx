@@ -1,76 +1,238 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useAtom } from "jotai";
 import { dailyDrawerOpenAtom } from "@/state/ui";
-import { updateDailyBody } from "@/lib/db/dailies";
+import {
+  updateDailyTracked,
+  updateDailySeparatorRefTracked,
+  updateSeparatorTracked,
+  createSeparatorTracked,
+} from "@/lib/db/dailies";
+import { newDrawerSession, rollbackSession } from "@/lib/db/activities";
+import { findAdjacentDailies } from "@/lib/domain/daily-boundaries";
 import { formatTime } from "@/lib/formatters";
-import type { Activity, DailyId, ResolvedDaily } from "@/lib/domain/types";
+import { db } from "@/lib/db";
+import type { ResolvedDaily, SeparatorId, DailyId } from "@/lib/domain/types";
+import type { DrawerSession } from "@/lib/db/activities";
 
 export interface DailyDrawerProps {
+  /** 表示対象のデイリー（解決済み）。undefined の場合はドロワーを表示しない。 */
   daily: ResolvedDaily | undefined;
-  /** startBoundary.kind=wake のとき: 前回の睡眠アクティビティ */
-  sleepPrev: Activity | null;
-  /** endBoundary.kind=wake のとき: 次の睡眠アクティビティ */
-  sleepNext: Activity | null;
-  /** 完了（確定）コールバック — ロールバックしない。オーバーレイ・完了ボタンで呼ばれる。 */
+  /** 隣接判定（前/次のデイリー）に使う全デイリー（解決済み）。 */
+  allDailies?: ResolvedDaily[];
+  /** 完了（確定）コールバック — ロールバックしない。 */
   onDone?: () => void;
   /** キャンセル（ロールバック）コールバック（TC-DAC-09） */
   onClose?: () => void;
 }
 
-/** 睡眠継続時間を "◯時間◯分" 形式で返す。 */
-function sleepDurationLabel(startedAt: string, endedAt: string): string {
-  const ms = Date.parse(endedAt) - Date.parse(startedAt);
-  const totalMin = Math.floor(ms / 60000);
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  if (h === 0) return `${m}分`;
-  if (m === 0) return `${h}時間`;
-  return `${h}時間${m}分`;
+const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"] as const;
+
+/** ISO 文字列を HH:mm 形式（ローカル時刻）に変換する。 */
+function toTimeInput(iso: string): string {
+  return formatTime(iso);
 }
 
-export function DailyDrawer({ daily, sleepPrev, sleepNext, onDone, onClose }: DailyDrawerProps): React.ReactElement | null {
+/**
+ * HH:mm + 基準 ISO 文字列から完全な ISO 文字列を生成する。
+ * `<input type="time">` は HH:mm のみを返すため、日付部分は base から引き継ぐ。
+ * 表示側（toTimeInput=formatTime）が **ローカル時刻**（getHours）で時分を読むため、
+ * 書き込みも **ローカル時刻**（setHours）で行わなければ往復で値がずれる（タイムゾーンずれの原因）。
+ */
+function applyTimeToIso(base: string, hhmm: string): string {
+  const d = new Date(base);
+  const [h, m] = hhmm.split(":").map(Number);
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+}
+
+/** 日付文字列（YYYY-MM-DD）から曜日インデックスを返す。 */
+function weekdayIndex(dateStr: string): number {
+  return new Date(`${dateStr}T00:00:00`).getDay();
+}
+
+const selectStyle: React.CSSProperties = {
+  padding: "8px 10px",
+  borderRadius: 8,
+  border: "1px solid #ddd",
+  fontSize: 14,
+  background: "#fff",
+  color: "var(--text-primary, #333)",
+};
+
+const timeInputStyle: React.CSSProperties = {
+  padding: "8px 10px",
+  borderRadius: 8,
+  border: "1px solid #ddd",
+  fontSize: 16,
+};
+
+const sectionLabelStyle: React.CSSProperties = {
+  fontSize: 11,
+  fontWeight: 700,
+  color: "var(--text-tertiary, #aaa)",
+  letterSpacing: "0.08em",
+  marginBottom: 6,
+};
+
+/**
+ * デイリードロワー。
+ * 開始時刻・終了時刻（進行中は点線プレースホルダ）・日記を編集する。
+ * 隣接デイリーがある場合、開始/終了の境界を「共有（連動）」「＋新規追加（detach・gap）」から選べる（要件 §6.2）。
+ * 編集内容は DrawerSession で追跡し、キャンセル時にロールバックする。
+ */
+export function DailyDrawer({
+  daily,
+  allDailies = [],
+  onDone,
+  onClose,
+}: DailyDrawerProps): React.ReactElement | null {
   const [open, setOpen] = useAtom(dailyDrawerOpenAtom);
+
+  const [startInput, setStartInput] = useState<string>("");
+  const [endInput, setEndInput] = useState<string>("");
+  const [body, setBody] = useState<string>("");
+  /** 進行中デイリーの終了時刻を入力モードにしているか（プレースホルダをタップで切替）。 */
+  const [endEditing, setEndEditing] = useState<boolean>(false);
+
+  const sessionRef = useRef<DrawerSession>(newDrawerSession());
+
+  // ドロワーが開いたとき初期値をセット
+  useEffect(() => {
+    if (!open || !daily) return;
+    sessionRef.current = newDrawerSession();
+    setStartInput(toTimeInput(daily.startedAt));
+    setEndInput(daily.endedAt ? toTimeInput(daily.endedAt) : "");
+    setBody(daily.body ?? "");
+    setEndEditing(false);
+  }, [open, daily?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!open) return null;
+
+  // 隣接デイリー（前/次）と境界セレクタの状態
+  const { prev, next } = daily
+    ? findAdjacentDailies(daily, allDailies)
+    : { prev: null, next: null };
+
+  // 開始: 前デイリーに終了境界があれば「共有(連動)/＋新規追加」を選べる。
+  const startSelectable = !!prev && !!prev.endSeparatorId;
+  const startShared =
+    startSelectable && daily?.startSeparatorId === prev!.endSeparatorId;
+
+  // 終了: 次デイリーがあれば「次の開始と共有(連動)/＋新規追加」を選べる。
+  const endSelectable = !!next;
+  const endHasSep = !!daily?.endSeparatorId;
+  const endShared = endSelectable && endHasSep && daily?.endSeparatorId === next!.startSeparatorId;
+  const isOngoing = !daily?.endedAt && !endHasSep;
+  // 終了の入力欄を表示するか（完了済み or 進行中で入力モードに切替済み）
+  const showEndInput = !isOngoing || endEditing;
 
   function handleDone(): void {
     setOpen(false);
     onDone?.();
   }
 
-  function handleClose(): void {
+  async function handleClose(): Promise<void> {
+    await rollbackSession(sessionRef.current);
     setOpen(false);
     onClose?.();
   }
 
-  const hasSleep = daily?.startKind === "wake" && sleepPrev !== null;
-
-  // ローカルの起床/就寝時刻（HH:MM）
-  const [wakeTime, setWakeTime] = useState<string>("");
-  const [nextSleepTime, setNextSleepTime] = useState<string>("");
-
-  // ローカルの日記本文
-  const [body, setBody] = useState<string>("");
-
-  // ドロワーが開いたときに初期値をセット
-  useEffect(() => {
-    if (!open) return;
-    if (sleepPrev?.endedAt) {
-      setWakeTime(formatTime(sleepPrev.endedAt));
-    }
-    if (sleepNext?.startedAt) {
-      setNextSleepTime(formatTime(sleepNext.startedAt));
-    }
-    setBody(daily?.body ?? "");
-  }, [open, sleepPrev, sleepNext, daily]);
-
-  if (!open) return null;
-
   async function handleBodyChange(value: string): Promise<void> {
     setBody(value);
     if (daily?.id) {
-      await updateDailyBody(daily.id as DailyId, value);
+      await updateDailyTracked(daily.id as DailyId, { body: value }, sessionRef.current);
     }
   }
+
+  async function handleStartChange(hhmm: string): Promise<void> {
+    setStartInput(hhmm);
+    if (!daily?.startSeparatorId || !hhmm) return;
+    const newAt = applyTimeToIso(daily.startedAt, hhmm);
+    await updateSeparatorTracked(
+      daily.startSeparatorId as SeparatorId,
+      newAt,
+      sessionRef.current,
+    );
+  }
+
+  async function handleEndChange(hhmm: string): Promise<void> {
+    setEndInput(hhmm);
+    if (!daily || !hhmm) return;
+    if (daily.endSeparatorId) {
+      // 既存の終了境界: その境界自身の日付を保ったまま時分だけ更新する。
+      // 開始時刻（daily.startedAt）を基準にすると日跨ぎデイリーで終了が開始日へずれてしまう。
+      const newAt = applyTimeToIso(daily.endedAt ?? daily.startedAt, hhmm);
+      await updateSeparatorTracked(
+        daily.endSeparatorId as SeparatorId,
+        newAt,
+        sessionRef.current,
+      );
+    } else {
+      // 進行中デイリー: 新規 Separator を作成して endSeparatorId を設定する（完了）。
+      // 開始時刻の日付を基準にし、終了が開始以前になる場合は翌日扱い（日跨ぎ）にする。
+      let newAt = applyTimeToIso(daily.startedAt, hhmm);
+      if (Date.parse(newAt) <= Date.parse(daily.startedAt)) {
+        newAt = new Date(Date.parse(newAt) + 24 * 3600 * 1000).toISOString();
+      }
+      const sepId = await createSeparatorTracked(newAt, sessionRef.current);
+      await updateDailySeparatorRefTracked(
+        daily.id as DailyId,
+        { endSeparatorId: sepId },
+        sessionRef.current,
+      );
+    }
+  }
+
+  /** 開始境界セレクタの切替: shared=前デイリーの終了と共有（連動）, own=＋新規追加（detach・gap）。 */
+  async function handleStartBoundaryChange(value: string): Promise<void> {
+    if (!daily || !prev?.endSeparatorId) return;
+    if (value === "shared") {
+      await updateDailySeparatorRefTracked(
+        daily.id as DailyId,
+        { startSeparatorId: prev.endSeparatorId as SeparatorId },
+        sessionRef.current,
+      );
+      setStartInput(toTimeInput(prev.endedAt ?? daily.startedAt));
+    } else {
+      // detach: 現在の開始時刻で独自境界を新規作成（隣接は変わらず gap）
+      const sepId = await createSeparatorTracked(daily.startedAt, sessionRef.current);
+      await updateDailySeparatorRefTracked(
+        daily.id as DailyId,
+        { startSeparatorId: sepId },
+        sessionRef.current,
+      );
+    }
+  }
+
+  /** 終了境界セレクタの切替: shared=次デイリーの開始と共有（連動）, own=＋新規追加（detach・gap）。 */
+  async function handleEndBoundaryChange(value: string): Promise<void> {
+    if (!daily || !next) return;
+    if (value === "shared") {
+      await updateDailySeparatorRefTracked(
+        daily.id as DailyId,
+        { endSeparatorId: next.startSeparatorId as SeparatorId },
+        sessionRef.current,
+      );
+      setEndInput(toTimeInput(next.startedAt));
+      setEndEditing(true);
+    } else if (value === "own") {
+      // detach: 現在の終了時刻（無ければ次デイリー開始時刻）で独自境界を新規作成
+      const base = daily.endedAt ?? next.startedAt;
+      const sepId = await createSeparatorTracked(base, sessionRef.current);
+      await updateDailySeparatorRefTracked(
+        daily.id as DailyId,
+        { endSeparatorId: sepId },
+        sessionRef.current,
+      );
+      setEndInput(toTimeInput(base));
+      setEndEditing(true);
+    }
+  }
+
+  const dateStr = daily?.date ?? daily?.displayStartDate ?? "";
+  const weekdayLabel = dateStr ? WEEKDAY_JP[weekdayIndex(dateStr)] : "";
+  const endSelectValue = endShared ? "shared" : endHasSep ? "own" : "unset";
 
   return (
     <>
@@ -112,89 +274,100 @@ export function DailyDrawer({ daily, sleepPrev, sleepNext, onDone, onClose }: Da
           }}
         />
 
-        {/* 睡眠情報セクション */}
-        {hasSleep ? (
-          <section style={{ marginBottom: 24 }}>
-            <div
-              style={{
-                display: "flex",
-                gap: 16,
-                flexWrap: "wrap",
-                marginBottom: 16,
-                fontSize: 13,
-                color: "var(--text-secondary, #666)",
-              }}
-            >
-              {/* 前回の睡眠 */}
-              <div>
-                <div style={{ marginBottom: 2, fontWeight: 600, fontSize: 11 }}>前回の睡眠</div>
-                <div>
-                  {sleepPrev!.startedAt
-                    ? `${formatTime(sleepPrev!.startedAt)} 〜 ${sleepPrev!.endedAt ? formatTime(sleepPrev!.endedAt) : "?"}`
-                    : "—"}
-                </div>
-              </div>
-
-              {/* 起床時間 */}
-              <div>
-                <div style={{ marginBottom: 2, fontWeight: 600, fontSize: 11 }}>起床時間</div>
-                <div>
-                  {sleepPrev!.endedAt
-                    ? sleepDurationLabel(sleepPrev!.startedAt, sleepPrev!.endedAt)
-                    : "—"}
-                </div>
-              </div>
-
-              {/* 次の睡眠 */}
-              <div>
-                <div style={{ marginBottom: 2, fontWeight: 600, fontSize: 11 }}>次の睡眠</div>
-                <div>
-                  {sleepNext?.startedAt ? formatTime(sleepNext.startedAt) : "未記録"}
-                </div>
-              </div>
-            </div>
-
-            {/* 時刻編集フィールド */}
-            <div style={{ display: "flex", gap: 16 }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <input
-                  type="time"
-                  aria-label="起床"
-                  value={wakeTime}
-                  onChange={(e) => setWakeTime(e.target.value)}
-                  style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #ddd" }}
-                />
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <input
-                  type="time"
-                  aria-label="就寝"
-                  value={nextSleepTime}
-                  onChange={(e) => setNextSleepTime(e.target.value)}
-                  style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #ddd" }}
-                />
-              </div>
-            </div>
-          </section>
-        ) : (
-          /* 睡眠データなし: 点線プレースホルダー */
-          <div
+        {/* 大見出し: 日付・曜日 */}
+        {dateStr && (
+          <h2
             style={{
-              border: "2px dashed #ddd",
-              borderRadius: 12,
-              padding: "16px",
-              textAlign: "center",
-              color: "#999",
-              marginBottom: 24,
-              fontSize: 13,
+              margin: "0 0 20px",
+              fontSize: 22,
+              fontWeight: 700,
+              letterSpacing: "-0.02em",
             }}
           >
-            起床/就寝を記録
-          </div>
+            {dateStr}（{weekdayLabel}）
+          </h2>
         )}
 
+        {/* 開始時刻 */}
+        <section style={{ marginBottom: 16 }}>
+          <div style={sectionLabelStyle}>開始時刻</div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {startSelectable && (
+              <select
+                aria-label="開始境界の選択"
+                value={startShared ? "shared" : "own"}
+                onChange={(e) => void handleStartBoundaryChange(e.target.value)}
+                style={selectStyle}
+              >
+                <option value="shared">前のデイリーの終了</option>
+                <option value="own">＋新規追加</option>
+              </select>
+            )}
+            <input
+              type="time"
+              aria-label="開始時刻"
+              value={startInput}
+              onChange={(e) => void handleStartChange(e.target.value)}
+              style={timeInputStyle}
+            />
+          </div>
+        </section>
+
+        {/* 終了時刻 */}
+        <section style={{ marginBottom: 24 }}>
+          <div style={sectionLabelStyle}>終了時刻</div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {endSelectable && (
+              <select
+                aria-label="終了境界の選択"
+                value={endSelectValue}
+                onChange={(e) => void handleEndBoundaryChange(e.target.value)}
+                style={selectStyle}
+              >
+                {!endHasSep && (
+                  <option value="unset" disabled>
+                    未設定
+                  </option>
+                )}
+                <option value="shared">次のデイリーの開始</option>
+                <option value="own">＋新規追加</option>
+              </select>
+            )}
+            {showEndInput ? (
+              <input
+                type="time"
+                aria-label="終了時刻"
+                value={endInput}
+                onChange={(e) => void handleEndChange(e.target.value)}
+                style={timeInputStyle}
+              />
+            ) : (
+              <button
+                type="button"
+                aria-label="終了時刻（進行中）"
+                onClick={() => setEndEditing(true)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  border: "2px dashed #ddd",
+                  background: "transparent",
+                  color: "#aaa",
+                  fontSize: 16,
+                  letterSpacing: "0.1em",
+                  minWidth: 80,
+                  cursor: "pointer",
+                }}
+              >
+                ‥‥
+              </button>
+            )}
+          </div>
+        </section>
+
         {/* 日記セクション */}
-        <section>
+        <section style={{ marginBottom: 20 }}>
           <div
             style={{
               fontSize: 11,
@@ -207,8 +380,9 @@ export function DailyDrawer({ daily, sleepPrev, sleepNext, onDone, onClose }: Da
             日記
           </div>
           <textarea
+            aria-label="日記"
             value={body}
-            onChange={(e) => handleBodyChange(e.target.value)}
+            onChange={(e) => void handleBodyChange(e.target.value)}
             placeholder="今日の記録を残そう"
             style={{
               width: "100%",
@@ -225,30 +399,10 @@ export function DailyDrawer({ daily, sleepPrev, sleepNext, onDone, onClose }: Da
           />
         </section>
 
-        {/* 完了ボタン: 確定して閉じる（ロールバックしない） */}
+        {/* キャンセルボタン */}
         <button
           type="button"
-          onClick={handleDone}
-          style={{
-            marginTop: 20,
-            width: "100%",
-            padding: "12px",
-            borderRadius: 10,
-            border: "none",
-            background: "var(--accent-500, #3b82f6)",
-            color: "white",
-            fontSize: 14,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          完了
-        </button>
-
-        {/* キャンセルボタン（TC-DAC-09: 起床フロー中断時のロールバック用） */}
-        <button
-          type="button"
-          onClick={handleClose}
+          onClick={() => void handleClose()}
           style={{
             marginTop: 10,
             width: "100%",

@@ -6,7 +6,7 @@ export type TagId = string & { readonly __brand: "TagId" };
 export type ActivityTypeId = string & { readonly __brand: "ActivityTypeId" };
 export type ProjectCategoryId = string & { readonly __brand: "ProjectCategoryId" };
 export type PaymentLabelId = string & { readonly __brand: "PaymentLabelId" };
-export type DailySeparatorId = string & { readonly __brand: "DailySeparatorId" };
+export type SeparatorId = string & { readonly __brand: "SeparatorId" };
 export type PaymentMethodId = string & { readonly __brand: "PaymentMethodId" };
 export type ActivityPresetId = string & { readonly __brand: "ActivityPresetId" };
 
@@ -95,29 +95,24 @@ export interface PaymentLabel {
   isUserDefined: boolean;
 }
 
-// ====== DailySeparator ======
-export interface DailySeparator {
-  id: DailySeparatorId;
+// ====== Separator (境界エンティティ) ======
+export interface Separator {
+  id: SeparatorId;
   /** ISO 日時文字列 */
   at: string;
-  note: string | null;
+  /** 境界の由来。fixedTime=固定時刻モード、wake=起床時刻モード */
+  source?: "fixedTime" | "wake";
 }
 
 // ====== Daily ======
-export type BoundaryKind = "wake" | "separator";
-
-export interface BoundaryRef {
-  kind: BoundaryKind;
-  /** kind=wake のとき Sleep アクティビティ ID、kind=separator のとき DailySeparator ID */
-  refId: ActivityId | DailySeparatorId;
-}
-
 export interface Daily {
   id: DailyId;
   body: string | null;
   tagIds: TagId[];
-  startBoundary: BoundaryRef;
-  endBoundary: BoundaryRef | null;
+  /** 開始境界 Separator の ID（必須） */
+  startSeparatorId: SeparatorId;
+  /** 終了境界 Separator の ID。進行中（未完了）は null */
+  endSeparatorId: SeparatorId | null;
   /** 表示開始日 YYYY-MM-DD（21時ルールで翌日になる場合あり） */
   displayStartDate?: string;
   /** 表示終了日 YYYY-MM-DD */
@@ -176,10 +171,10 @@ export interface ActivityPreset {
 
 // ====== Derived / view types ======
 export interface ResolvedDaily extends Daily {
+  /** 開始境界 Separator.at */
   startedAt: string;
+  /** 終了境界 Separator.at。未完了は null */
   endedAt: string | null;
-  startKind: BoundaryKind;
-  endKind: BoundaryKind | null;
-  /** 日付文字列 YYYY-MM-DD */
+  /** 代表日付 YYYY-MM-DD（displayStartDate と同値） */
   date: string;
 }

@@ -573,18 +573,19 @@ export function ActivityDrawer({
             </button>
           )}
 
-          {/* ====== アクティビティ名 ====== */}
-          <div className="mb-4">
+          {/* ====== アクティビティ名（大見出し）====== */}
+          <div className="mb-5">
             <label htmlFor="drawer-title">
-              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1.5">アクティビティ名</div>
+              <div className="text-[11px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">アクティビティ名</div>
             </label>
             <input
               id="drawer-title"
+              aria-label="アクティビティ名"
               type="text"
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
               placeholder="例: 鎌倉駅前商店街を観光"
-              className="w-full py-3 px-3 border border-border-strong rounded-lg text-[15px] bg-surface text-text-primary outline-none box-border"
+              className="w-full py-3.5 px-3 border border-border-strong rounded-xl text-xl font-medium bg-surface text-text-primary outline-none box-border"
             />
           </div>
 

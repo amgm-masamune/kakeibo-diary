@@ -1,4 +1,5 @@
 import { atom } from "jotai";
+import type { DailyId } from "@/lib/domain/types";
 import { atomWithStorage } from "jotai/utils";
 import type { Activity, ActivityId } from "@/lib/domain/types";
 import { todayYmd } from "@/lib/formatters";
@@ -50,3 +51,6 @@ export type DrawerIntent =
 
 /** 統合編集ドロワーの表示意図。null = 閉じている。 */
 export const drawerIntentAtom = atom<DrawerIntent | null>(null);
+
+/** デイリードロワーの表示対象。null = 閉じている。 */
+export const dailyDrawerAtom = atom<{ dailyId: DailyId } | null>(null);

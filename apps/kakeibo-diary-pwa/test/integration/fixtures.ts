@@ -4,11 +4,10 @@ import type {
   ActivityId,
   ActivityType,
   ActivityTypeId,
-  BoundaryRef,
   Daily,
   DailyId,
-  DailySeparator,
-  DailySeparatorId,
+  Separator,
+  SeparatorId,
   PaymentLabel,
   PaymentLabelId,
   Project,
@@ -102,27 +101,27 @@ export function buildActivity(
   };
 }
 
-/** テスト用のデイリーセパレータを生成する。 */
-export function buildDailySeparator(
-  overrides: Partial<DailySeparator> & { id: DailySeparatorId },
-): DailySeparator {
+/** テスト用の Separator を生成する。 */
+export function buildSeparator(
+  overrides: Partial<Separator> & { id: SeparatorId },
+): Separator {
   return {
     id: overrides.id,
     at: overrides.at ?? `${TEST_DATE}T06:00:00.000Z`,
-    note: overrides.note ?? null,
+    source: overrides.source,
   };
 }
 
 /** テスト用のデイリーを生成する。 */
 export function buildDaily(
-  overrides: Partial<Daily> & { id: DailyId; startBoundary: BoundaryRef },
+  overrides: Partial<Daily> & { id: DailyId; startSeparatorId: SeparatorId },
 ): Daily {
   return {
     id: overrides.id,
     body: overrides.body ?? null,
     tagIds: overrides.tagIds ?? [],
-    startBoundary: overrides.startBoundary,
-    endBoundary: overrides.endBoundary ?? null,
+    startSeparatorId: overrides.startSeparatorId,
+    endSeparatorId: overrides.endSeparatorId ?? null,
     displayStartDate: overrides.displayStartDate,
     displayEndDate: overrides.displayEndDate,
     createdAt: overrides.createdAt ?? TEST_NOW,
@@ -130,7 +129,7 @@ export function buildDaily(
   };
 }
 
-/** テスト用の睡眠境界デイリーをDBに投入する。 */
+/** テスト用の睡眠アクティビティとデイリーをDBに投入する。 */
 export async function seedDailyWithSleep(
   testDb: KakeiboDB,
   options?: {
@@ -165,6 +164,19 @@ export async function seedDailyWithSleep(
     endedAt: null,
   });
 
+  // 開始境界 Separator: 起床時刻（sleepPrev.endedAt）
+  const startSep = buildSeparator({
+    id: "sep-start" as SeparatorId,
+    at: `${date}T06:30:00.000Z`,
+    source: "wake",
+  });
+  // 終了境界 Separator: 就寝時刻（sleepNext.startedAt）
+  const endSep = buildSeparator({
+    id: "sep-end" as SeparatorId,
+    at: `${date}T23:30:00.000Z`,
+    source: "wake",
+  });
+
   // displayEndDate = todayYmd() とすることで:
   // - fakeTimers なし のテスト（TC-TLB 等）では今日の日付まで範囲を拡張
   // - fakeTimers あり のテスト（TC-DDB 等）では偽の今日の日付まで範囲を拡張
@@ -172,14 +184,15 @@ export async function seedDailyWithSleep(
   const daily = buildDaily({
     id: dailyId,
     body: "起床メモ\n本文",
-    startBoundary: { kind: "wake", refId: sleepPrev.id },
-    endBoundary: { kind: "wake", refId: sleepNext.id },
+    startSeparatorId: startSep.id,
+    endSeparatorId: endSep.id,
     displayStartDate: date,
     displayEndDate: todayYmd(),
   });
 
   await testDb.activityTypes.add(sleepType);
   await testDb.activities.bulkAdd([sleepPrev, sleepNext]);
+  await testDb.separators.bulkAdd([startSep, endSep]);
   await testDb.dailies.add(daily);
 
   return { daily, sleepPrev, sleepNext, sleepType };

@@ -7,20 +7,12 @@ const SAMPLE_DAILY: ResolvedDaily = {
   id: "daily-001" as import("@/lib/domain/types").DailyId,
   body: "旅行の計画\n京都へ行く予定。桜がきれいだった。",
   tagIds: [],
-  startBoundary: {
-    kind: "wake",
-    refId: "act-001" as import("@/lib/domain/types").ActivityId,
-  },
-  endBoundary: {
-    kind: "wake",
-    refId: "act-002" as import("@/lib/domain/types").ActivityId,
-  },
+  startSeparatorId: "sep-001" as import("@/lib/domain/types").SeparatorId,
+  endSeparatorId: "sep-002" as import("@/lib/domain/types").SeparatorId,
   createdAt: "2026-05-27T07:00:00.000Z",
   updatedAt: "2026-05-27T23:00:00.000Z",
   startedAt: "2026-05-27T07:00:00.000Z",
   endedAt: "2026-05-27T23:30:00.000Z",
-  startKind: "wake",
-  endKind: "wake",
   date: "2026-05-27",
 };
 
@@ -55,7 +47,7 @@ export const Default: Story = {
 /** 就寝未記録 */
 export const NoEndTime: Story = {
   args: {
-    daily: { ...SAMPLE_DAILY, endedAt: null, endBoundary: null, endKind: null },
+    daily: { ...SAMPLE_DAILY, endedAt: null, endSeparatorId: null },
     totalSpent: 3200,
     activityCount: 3,
     onOpenDailyDrawer: noop,

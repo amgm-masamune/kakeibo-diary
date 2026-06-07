@@ -21,8 +21,9 @@ interface BuildOpts {
  * タイムラインのフラットなレンダリングプランを構築する。
  *
  * - ルートは startedAt でソートされる。
- * - 同じプライマリプロジェクトを共有する連続するルートは、ブロックの先頭に
- *   1つのプロジェクトヘッダーを生成する。
+ * - 各アクティビティの直前に直接プロジェクト先頭（`projectIds[0]`）を見出しとして出す。
+ *   連続して同じプロジェクトを直接指定するアクティビティが続く場合は見出しを1つにまとめる（TC-PRJ-08）。
+ *   継承のみ（`projectIds` が空）のアクティビティには見出しを出さない（TC-PRJ-07）。
  * - ルート間に顕著な時間ギャップがある場合は "gap" 行として表示し、
  *   記録が空白の時間をユーザーが把握できるようにする。
  * - 子は depth >= 1 で親の直後に配置される。
@@ -48,76 +49,69 @@ export function buildTimelinePlan({
   }
   for (const arr of childrenByParent.values()) arr.sort((x, y) => x.orderIndex - y.orderIndex);
 
-  // 子アクティビティを持つルートは、継承だけのヘッダーを抑制するため除外する。
-  // 子を持たないルートのみブロックヘッダーを出力する。
-  const hasChildren = (r: Activity) => (childrenByParent.get(r.id) ?? []).length > 0;
-
-  type Block = { projectId: ProjectId; start: number; end: number };
-  const blocks: Block[] = [];
-  let i = 0;
-  while (i < roots.length) {
-    const r = roots[i];
-    const proj = r.projectIds[0];
-    if (proj && !hasChildren(r)) {
-      // 子のいないルートのみブロックを作る
-      let j = i + 1;
-      while (j < roots.length && roots[j].projectIds[0] === proj && !hasChildren(roots[j])) j++;
-      if (j - i >= 1) blocks.push({ projectId: proj, start: i, end: j });
-      i = j;
-    } else {
-      i++;
-    }
-  }
-
   const plan: TimelineNode[] = [];
-  let blockIdx = 0;
   let prevEndIso: string | null = null;
+  /** 直前に出力したプロジェクト見出しの projectId（連続抑止用） */
+  let lastHeaderProjectId: ProjectId | null = null;
 
   for (let cursor = 0; cursor < roots.length; cursor++) {
-    if (showProjectHeader && blockIdx < blocks.length && cursor === blocks[blockIdx].start) {
-      const b = blocks[blockIdx++];
-      const itemsInBlock: Activity[] = [];
-      for (let k = b.start; k < b.end; k++) {
-        const r = roots[k];
-        itemsInBlock.push(r);
-        for (const c of childrenByParent.get(r.id) ?? []) itemsInBlock.push(c);
-      }
-      plan.push({ type: "projectHeader", projectId: b.projectId, items: itemsInBlock });
-    }
-
     const r = roots[cursor];
+
+    // gap 挿入
     if (prevEndIso) {
       const gapMin = (Date.parse(r.startedAt) - Date.parse(prevEndIso)) / 60000;
       if (gapMin >= gapMinMinutes) {
         plan.push({ type: "gap", fromIso: prevEndIso, toIso: r.startedAt });
+        // gap をまたいだら見出しをリセット
+        lastHeaderProjectId = null;
       }
     }
-    plan.push({
-      type: "activity",
-      activity: r,
-      depth: 0,
-      isFirstRoot: cursor === 0,
-      isLastRoot: cursor === roots.length - 1,
-    });
-    pushChildren(r, 1);
+
+    lastHeaderProjectId = pushActivityWithHeader(
+      r,
+      0,
+      cursor === 0,
+      cursor === roots.length - 1,
+      lastHeaderProjectId,
+    );
     prevEndIso = r.endedAt;
   }
 
   return plan;
 
-  function pushChildren(parent: Activity, depth: number): void {
-    for (const c of childrenByParent.get(parent.id) ?? []) {
-      // 子が直接プロジェクトを持ち、かつ親のプロジェクトと異なる場合はヘッダーを出力する（TC-PRJ-05）
-      if (showProjectHeader && c.projectIds[0] && c.projectIds[0] !== parent.projectIds[0]) {
-        plan.push({
-          type: "projectHeader",
-          projectId: c.projectIds[0] as ProjectId,
-          items: [c],
-        });
+  /**
+   * アクティビティを必要に応じて見出しと共に plan に追加し、
+   * 更新後の lastHeaderProjectId を返す。
+   */
+  function pushActivityWithHeader(
+    activity: Activity,
+    depth: number,
+    isFirstRoot: boolean,
+    isLastRoot: boolean,
+    currentLastHeader: ProjectId | null,
+  ): ProjectId | null {
+    let nextLastHeader = currentLastHeader;
+
+    if (showProjectHeader) {
+      const directProject = activity.projectIds[0] as ProjectId | undefined;
+      if (directProject && directProject !== currentLastHeader) {
+        // 直前と異なるプロジェクト → 見出しを追加（TC-PRJ-03, 04, 05）
+        plan.push({ type: "projectHeader", projectId: directProject, items: [activity] });
+        nextLastHeader = directProject;
+      } else if (!directProject) {
+        // 直接プロジェクトなし（継承のみ）→ 見出しを出さない（TC-PRJ-07）
+        // 見出しリセットはしない（直前の見出しを引き継ぐ）
       }
-      plan.push({ type: "activity", activity: c, depth, isFirstRoot: false, isLastRoot: false });
-      pushChildren(c, depth + 1);
     }
+
+    plan.push({ type: "activity", activity, depth, isFirstRoot, isLastRoot });
+
+    // 子を再帰処理（深さ優先）
+    for (const c of childrenByParent.get(activity.id) ?? []) {
+      nextLastHeader = pushActivityWithHeader(c, depth + 1, false, false, nextLastHeader);
+    }
+
+    return nextLastHeader;
   }
 }
 

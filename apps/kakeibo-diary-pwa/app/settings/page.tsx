@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BoundaryModeSetting } from "./boundary-mode-setting";
 
 export default function SettingsPage() {
   const items = [
@@ -11,7 +12,13 @@ export default function SettingsPage() {
       <header className="glass-header sticky top-0 z-30 px-4 py-3">
         <h1 className="text-heading-md font-semibold">設定</h1>
       </header>
-      <ul className="px-4 space-y-2">
+
+      {/* デイリー境界モード設定（TC-DBM-01） */}
+      <div className="mt-4 mx-4 rounded-md border border-border bg-surface overflow-hidden">
+        <BoundaryModeSetting />
+      </div>
+
+      <ul className="px-4 space-y-2 mt-4">
         {items.map((it) => (
           <li key={it.href}>
             <Link href={it.href} className="block rounded-md border border-border bg-surface px-3 py-3">

@@ -109,9 +109,15 @@ describe("Project integration", () => {
 
     const plan = buildTimelinePlan({ activities: [parent, child], showProjectHeader: true });
 
-    const childHeader = plan.find(
-      (node) => node.type === "projectHeader" && node.projectId === projectA,
+    // child の直前に projectA の見出しが重複して出ないことを確認する。
+    // parent の projectA 見出しは出るが、継承のみの child の直前には見出しが追加されない（TC-PRJ-07）。
+    // plan 内の projectA ヘッダーは 1 件のみ（parent の直前）で、child の直前には出ない。
+    const childNodeIndex = plan.findIndex(
+      (node) => node.type === "activity" && node.activity.id === child.id,
     );
-    expect(childHeader).toBeUndefined();
+    expect(childNodeIndex).toBeGreaterThanOrEqual(0);
+    // child の直前ノードが projectHeader でないことを確認（重複見出しなし）
+    const nodeBeforeChild = childNodeIndex > 0 ? plan[childNodeIndex - 1] : undefined;
+    expect(nodeBeforeChild?.type).not.toBe("projectHeader");
   });
 });

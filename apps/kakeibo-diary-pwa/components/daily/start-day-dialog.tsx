@@ -1,10 +1,14 @@
 "use client";
 
+/**
+ * @deprecated R4 以降、起床フローは確認ダイアログなしで `startDayByWakeUp` が直接実行される。
+ * このコンポーネントは使用されていない。削除予定。
+ */
+
 import type React from "react";
 import {
   startDayByWakeUpExistingSleep,
   startDayByWakeUpNewSleep,
-  startDayByWakeUpStandaloneSleep,
 } from "@/lib/db/dailies";
 import { formatTime } from "@/lib/formatters";
 import { isWithin24h } from "@/lib/domain/sleep-helpers";
@@ -55,10 +59,7 @@ export function StartDayDialog({
 
   async function handleConfirmStandaloneSleep(): Promise<void> {
     if (!sleepTypeId) return;
-    const { dailyId, sleepId } = await startDayByWakeUpStandaloneSleep(
-      sleepTypeId as ActivityTypeId,
-      now,
-    );
+    const { dailyId, sleepId } = await startDayByWakeUpNewSleep(sleepTypeId as ActivityTypeId, now);
     onConfirm(dailyId as string, sleepId as string);
   }
 

@@ -4,6 +4,7 @@ import {
   resolveTimeConstraints,
   type TimeUpdate,
 } from "@/lib/domain/activity-constraints";
+import { assertNoParentCycle } from "@/lib/domain/activity-placement";
 import type {
   Activity,
   ActivityId,
@@ -68,6 +69,13 @@ export async function saveActivityDraft(input: SaveInput): Promise<ActivityId> {
   let orderIndex = input.orderIndex ?? 0;
 
   return db().transaction("rw", db().activities, async () => {
+    // 親の非循環検証（自己親・循環する親を拒否）
+    if (draft.parentId !== null) {
+      const allActivities = await db().activities.toArray();
+      const byId = new Map<ActivityId, Activity>(allActivities.map((a) => [a.id, a]));
+      assertNoParentCycle(id, draft.parentId, byId);
+    }
+
     // 末尾追加時の orderIndex を計算する
     if (input.orderIndex === undefined) {
       const lastSibling = await db()
@@ -180,6 +188,11 @@ export async function deleteActivity(id: ActivityId): Promise<void> {
 
 /** 子アクティビティの親を変更する（ツリー操作に使用）。 */
 export async function reparent(activityId: ActivityId, newParentId: ActivityId | null): Promise<void> {
+  if (newParentId !== null) {
+    const allActivities = await db().activities.toArray();
+    const byId = new Map<ActivityId, Activity>(allActivities.map((a) => [a.id, a]));
+    assertNoParentCycle(activityId, newParentId, byId);
+  }
   await db().activities.update(activityId, { parentId: newParentId });
 }
 
@@ -190,10 +203,14 @@ export type { TimeUpdate };
 export interface DrawerSession {
   /** 書き換え前の Activity スナップショット。null = 開いた時点で存在しなかった（新規作成）。 */
   originals: Map<string, Activity | null>;
+  /** 書き換え前の Daily スナップショット（デイリードロワー用）。null = 新規作成。 */
+  originalDailies: Map<string, import("@/lib/domain/types").Daily | null>;
+  /** 書き換え前の Separator スナップショット（デイリー境界編集用）。null = 新規作成。 */
+  originalSeparators: Map<string, import("@/lib/domain/types").Separator | null>;
 }
 
 export function newDrawerSession(): DrawerSession {
-  return { originals: new Map() };
+  return { originals: new Map(), originalDailies: new Map(), originalSeparators: new Map() };
 }
 
 /** DrawerSession を通じて Activity を書き込む（pre-image を初回のみ保存）。 */
@@ -250,7 +267,7 @@ export async function deleteActivityTracked(id: ActivityId, session: DrawerSessi
 
 /** セッションをロールバックする（pre-image を DB に書き戻す）。 */
 export async function rollbackSession(session: DrawerSession): Promise<void> {
-  await db().transaction("rw", db().activities, async () => {
+  await db().transaction("rw", [db().activities, db().dailies, db().separators], async () => {
     for (const [id, original] of session.originals) {
       if (original === null) {
         await db().activities.delete(id as ActivityId);
@@ -258,6 +275,22 @@ export async function rollbackSession(session: DrawerSession): Promise<void> {
         await db().activities.put(original);
       }
     }
+    for (const [id, original] of session.originalDailies) {
+      if (original === null) {
+        await db().dailies.delete(id as import("@/lib/domain/types").DailyId);
+      } else {
+        await db().dailies.put(original);
+      }
+    }
+    for (const [id, original] of session.originalSeparators) {
+      if (original === null) {
+        await db().separators.delete(id as import("@/lib/domain/types").SeparatorId);
+      } else {
+        await db().separators.put(original);
+      }
+    }
   });
   session.originals.clear();
+  session.originalDailies.clear();
+  session.originalSeparators.clear();
 }
