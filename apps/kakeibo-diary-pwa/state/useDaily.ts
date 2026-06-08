@@ -67,8 +67,25 @@ export function useDailyDataset(focusedDate: string): DailyDataset {
       return allActivities.filter((a) => localYmd(a.startedAt) === focusedDate);
     }
     const end = daily.endedAt ?? new Date().toISOString();
-    return allActivities.filter((a) => a.startedAt >= daily.startedAt && a.startedAt < end);
-  }, [allActivities, daily, focusedDate]);
+    const inRange = allActivities.filter((a) => a.startedAt >= daily.startedAt && a.startedAt < end);
+
+    // 新規⑧: 起床直前の睡眠（endedAt === daily.startedAt）を起床日にも表示する。
+    // 「就寝が前日以前」（ローカル日付基準で startedAt の日付 < daily.date）の睡眠のみ対象とする。
+    // 同日に作成された暫定睡眠（TC-FIX-01 の起床フロー由来）は除外し、「謎の就寝マーカー」が
+    // 出ないようにする。
+    const inRangeIds = new Set(inRange.map((a) => a.id));
+    const wakeTimeSleeps = allActivities.filter((a) => {
+      if (inRangeIds.has(a.id)) return false; // 既に含まれている場合は除外
+      if (!a.typeId) return false;
+      const actType = activityTypesById.get(a.typeId);
+      if (!actType?.isSleep) return false;
+      if (a.endedAt !== daily.startedAt) return false; // 起床時刻 = デイリー開始境界と一致
+      // 就寝は前日以前（ローカル日付）でなければならない
+      return localYmd(a.startedAt) < daily.date;
+    });
+
+    return wakeTimeSleeps.length > 0 ? [...wakeTimeSleeps, ...inRange] : inRange;
+  }, [allActivities, daily, activityTypesById, focusedDate]);
 
   const rootActivities = useMemo(() => {
     const ids = new Set(inDaily.map((a) => a.id));

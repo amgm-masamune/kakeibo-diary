@@ -51,7 +51,8 @@ export function ActivityCard({
   const kind = inferKind(type?.name);
   const kindStyle = KIND_STYLES[kind];
   const barColor = kindStyle?.color ?? "var(--kind-default)";
-  const kindIds = [kind];
+  // 種類が「無し」（kind="none"）の場合はバッジを表示しない（バグ⑦）
+  const kindIds = kind === "none" ? [] : [kind];
 
   const selfPaymentTotal = activity.payments.reduce((s, p) => s + p.amount, 0);
   const paymentTotal = selfPaymentTotal + childPaymentTotal;

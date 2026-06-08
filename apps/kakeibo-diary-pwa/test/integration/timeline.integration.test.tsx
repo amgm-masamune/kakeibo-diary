@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, cleanup } from "@testing-library/react";
 import { Timeline } from "@/components/timeline/timeline";
 import type {
   ActivityId,
@@ -14,7 +14,13 @@ import {
   buildActivity,
   buildActivityType,
   buildProject,
+  buildSeparator,
+  buildDaily,
 } from "./fixtures";
+import type { KakeiboDB } from "@/lib/db";
+import { setupTestDb, cleanupTestDb } from "@/test/test-db";
+import DailyPage from "@/app/page";
+import { renderWithProviders } from "./render";
 
 function buildResolvedDaily(overrides: Partial<ResolvedDaily>): ResolvedDaily {
   return {
@@ -31,6 +37,14 @@ function buildResolvedDaily(overrides: Partial<ResolvedDaily>): ResolvedDaily {
     ...overrides,
   };
 }
+
+beforeEach(() => {
+  // 各テスト前にクリーンアップ（TestingLibrary は自動クリーンアップするが明示的にも行う）
+});
+
+afterEach(() => {
+  cleanup();
+});
 
 describe("Timeline auto scroll", () => {
   it("TC-TML-01: 当日かつ未終了のデイリーなら最下部へ自動スクロールされる", () => {
@@ -207,6 +221,34 @@ describe("Timeline ネスト表示（要件: 親アクティビティのカー�
     expect(screen.queryByText("未分類")).not.toBeInTheDocument();
   });
 
+  it("TC-FIX-08: typeId が null のアクティビティは種類バッジが表示されず、kind バーがグレー", () => {
+    // typeId=null（種類未指定）のアクティビティを用意する
+    const activity = buildActivity({
+      id: "no-type" as ActivityId,
+      title: "種類なし活動",
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: `${TEST_DATE}T09:00:00.000Z`,
+      typeId: null, // 種類未指定
+    });
+
+    render(
+      <Timeline
+        activities={[activity]}
+        daily={buildResolvedDaily({ endedAt: "something", date: TEST_DATE })}
+        dateKey={TEST_DATE}
+        activityTypesById={new Map()}
+        projectsById={new Map()}
+        paymentLabelsById={new Map()}
+        onSelectActivity={() => undefined}
+      />,
+    );
+
+    // 「休憩」バッジが表示されないこと
+    expect(screen.queryByText("休憩")).not.toBeInTheDocument();
+    // カードが存在すること（アクティビティ自体は表示される）
+    expect(screen.getByText("種類なし活動")).toBeInTheDocument();
+  });
+
   it("TC-NEW-05: 範囲内の睡眠アクティビティが、就寝マーカーに加えてカードとしても表示される", () => {
     const sleepType = buildActivityType({ id: "type-sleep" as ActivityTypeId, name: "就寝", isSleep: true });
     const sleep = buildActivity({
@@ -235,5 +277,72 @@ describe("Timeline ネスト表示（要件: 親アクティビティのカー�
     const sleepTitle = screen.getByText("夜の睡眠");
     expect(sleepTitle).toBeInTheDocument();
     expect(sleepTitle.closest('[role="button"]')).not.toBeNull();
+  });
+});
+
+// ── TC-NEW-07: 起床直前の睡眠を起床日にも表示（DB統合テスト） ──────────────────
+
+describe("TC-NEW-07: 起床直前の睡眠を起床日のタイムラインに表示", () => {
+  let testDb: KakeiboDB;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${TEST_DATE}T09:00:00.000Z`));
+    testDb = await setupTestDb();
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await cleanupTestDb(testDb);
+    vi.useRealTimers();
+  });
+
+  it("TC-NEW-07: 起床時刻（endedAt）がデイリーの開始境界と一致する睡眠が、起床日のタイムラインに表示される", async () => {
+    // 前日（2026-05-27）就寝 → 当日（2026-05-28=TEST_DATE）起床 の睡眠アクティビティ
+    const prevDate = "2026-05-27";
+    const wakeAt = `${TEST_DATE}T06:00:00.000Z`; // 起床時刻 = デイリー開始境界
+
+    const sleepType = buildActivityType({
+      id: "type-sleep" as ActivityTypeId,
+      name: "就寝",
+      isSleep: true,
+    });
+    // 前日就寝・当日起床の睡眠（endedAt = wakeAt）
+    const sleep = buildActivity({
+      id: "sleep-cross" as ActivityId,
+      title: "昨夜の睡眠",
+      startedAt: `${prevDate}T22:00:00.000Z`, // 前日 22:00 就寝
+      endedAt: wakeAt,                          // 当日 06:00 起床
+      typeId: sleepType.id,
+      parentId: null,
+    });
+
+    // 起床日のデイリー（開始境界 = wakeAt）
+    const sep = buildSeparator({
+      id: "sep-wake" as SeparatorId,
+      at: wakeAt,
+      source: "wake",
+    });
+    const daily = buildDaily({
+      id: "daily-today" as DailyId,
+      startSeparatorId: sep.id,
+      endSeparatorId: null,
+      displayStartDate: TEST_DATE,
+      displayEndDate: TEST_DATE,
+      body: "起床日デイリー",
+    });
+
+    await testDb.activityTypes.add(sleepType);
+    await testDb.separators.add(sep);
+    await testDb.dailies.add(daily);
+    await testDb.activities.add(sleep);
+
+    renderWithProviders(<DailyPage />);
+
+    // 起床日のタイムラインに「昨夜の睡眠」が表示されること
+    const sleepCard = await screen.findByText("昨夜の睡眠");
+    expect(sleepCard).toBeInTheDocument();
+    // カードとして表示されている（タップ可能）
+    expect(sleepCard.closest('[role="button"]')).not.toBeNull();
   });
 });

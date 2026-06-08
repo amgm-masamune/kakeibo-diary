@@ -144,6 +144,13 @@ export function ActivityDrawer({
   const [anchorId, setAnchorId] = useState<ActivityId | null>(null);
   const [anchorCompleted, setAnchorCompleted] = useState(false);
   const [showAnchorSelect, setShowAnchorSelect] = useState(false);
+  /**
+   * 編集モードでの parentId 管理（バグ⑥対応）。
+   * edit 初期化時に既存の parentId を保持し、handleSave で使用する。
+   * ユーザーが親を変更・解除できるよう編集ドロワーでも基準選択UIを表示する。
+   */
+  const [editParentId, setEditParentId] = useState<ActivityId | null>(null);
+  const [showEditAnchorSelect, setShowEditAnchorSelect] = useState(false);
   const [showProjectRemoved, setShowProjectRemoved] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -281,6 +288,8 @@ export function ActivityDrawer({
       setPlacementMode("after");
       setAnchorId(null);
       setAnchorCompleted(false);
+      // 編集モード: 既存の parentId を保持する（バグ⑥対応）
+      setEditParentId(existing.parentId as ActivityId | null);
       // 変更なしキャンセル判定用に、開いた時点のフォームスナップショットを記録（新規④）
       initialSnapshotRef.current = buildFormSnapshot({
         title: existing.title,
@@ -428,6 +437,11 @@ export function ActivityDrawer({
     } else if (isCreate && !anchor) {
       // anchor なし: ルートとして作成（parentId = null）
       draft.parentId = null;
+    } else if (isEdit) {
+      // 編集モード: 編集ドロワーで変更した parentId を反映する（バグ⑥対応）
+      // editParentId は edit 初期化時に既存の parentId で設定し、
+      // ユーザーが親を変更・解除した場合も追跡する
+      draft.parentId = editParentId;
     }
 
     await saveActivityDraft({ draft });
@@ -686,15 +700,45 @@ export function ActivityDrawer({
             </div>
           )}
 
-          {/* edit モード + 進行中: 追加先として選択できる（TC-AAB-12） */}
-          {isEdit && endInput === "" && (
-            <button
-              type="button"
-              onClick={() => setShowAnchorSelect(true)}
-              className="mb-3 text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline block"
-            >
-              追加先を選択
-            </button>
+          {/* edit モード: 親（基準）アクティビティの指定・変更・解除（バグ⑥対応） */}
+          {isEdit && (
+            <div className="mb-3 p-3 border border-border rounded-xl bg-surface-sunken">
+              <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-2">
+                親（基準）
+              </div>
+              {editParentId ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-text-secondary flex-1 min-w-0 truncate">
+                    {allActivities.find((a) => a.id === editParentId)?.title ?? editParentId}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="親を変更"
+                    onClick={() => setShowEditAnchorSelect(true)}
+                    className="text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline shrink-0"
+                  >
+                    変更
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="親を解除"
+                    onClick={() => setEditParentId(null)}
+                    className="text-xs text-red-500 cursor-pointer border-0 bg-transparent underline shrink-0"
+                  >
+                    解除
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="親を指定する"
+                  onClick={() => setShowEditAnchorSelect(true)}
+                  className="text-xs text-accent-600 cursor-pointer border-0 bg-transparent underline block"
+                >
+                  親を指定する
+                </button>
+              )}
+            </div>
           )}
 
           {/* ====== 支払いモード UI ====== */}
@@ -1008,6 +1052,69 @@ export function ActivityDrawer({
                     border: "1px solid #e5e7eb",
                     marginBottom: 8,
                     background: anchorId === a.id ? "#eff6ff" : "#fff",
+                    textAlign: "left",
+                    fontSize: 13,
+                  }}
+                >
+                  {a.title}
+                </button>
+              ))}
+          </div>
+        </>
+      )}
+
+      {/* 編集モード: 親（基準）アクティビティ選択ポップアップ（バグ⑥対応） */}
+      {showEditAnchorSelect && (
+        <>
+          <div
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 500 }}
+            onClick={() => setShowEditAnchorSelect(false)}
+          />
+          <div
+            style={{
+              position: "fixed",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              zIndex: 501,
+              background: "#fff",
+              borderRadius: 16,
+              padding: "24px 20px",
+              width: "min(320px, calc(100vw - 32px))",
+              maxHeight: "60vh",
+              overflowY: "auto",
+            }}
+          >
+            <p style={{ margin: "0 0 8px", fontWeight: 600, fontSize: 14 }}>親アクティビティを選択</p>
+            <p style={{ margin: "0 0 12px", fontSize: 13, color: "#666" }}>このアクティビティの親を指定します</p>
+            {allActivities
+              .filter((a) => {
+                // 自身・睡眠・子孫は除外する（循環防止: バグ⑥）
+                if (a.id === activityIdRef.current) return false;
+                if (a.typeId && activityTypesById.get(a.typeId)?.isSleep) return false;
+                // 子孫（自身を祖先として持つもの）を除外する
+                let cur: ActivityId | null = a.parentId as ActivityId | null;
+                while (cur !== null) {
+                  if (cur === activityIdRef.current) return false;
+                  const parent = allActivities.find((p) => p.id === cur);
+                  cur = parent?.parentId as ActivityId | null ?? null;
+                }
+                return true;
+              })
+              .map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => { setEditParentId(a.id as ActivityId); setShowEditAnchorSelect(false); }}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: "8px 12px",
+                    cursor: "pointer",
+                    borderRadius: 8,
+                    border: "1px solid #e5e7eb",
+                    marginBottom: 8,
+                    background: editParentId === a.id ? "#eff6ff" : "#fff",
                     textAlign: "left",
                     fontSize: 13,
                   }}

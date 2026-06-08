@@ -337,10 +337,19 @@ export function DailyDrawer({
                   color: "var(--text-secondary, #666)",
                   opacity: startInput === toTimeInput(linkedSleep.endedAt) ? 1 : 0.35,
                   transition: "opacity 0.15s ease",
+                  flexWrap: "wrap",
                 }}
               >
                 <span aria-hidden="true">🔗</span>
                 <span>{linkedSleep.title}</span>
+                {/* 就寝・起床時刻を併記する（新規⑦）。 */}
+                <span style={{ fontSize: 12, color: "var(--text-tertiary, #aaa)" }}>
+                  （就寝{" "}
+                  <span aria-label="就寝時刻">{formatTime(linkedSleep.startedAt)}</span>
+                  {" → "}起床{" "}
+                  <span aria-label="起床時刻">{formatTime(linkedSleep.endedAt)}</span>
+                  ）
+                </span>
               </span>
             )}
           </div>

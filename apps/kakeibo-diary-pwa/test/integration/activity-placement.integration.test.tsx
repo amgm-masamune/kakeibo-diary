@@ -192,7 +192,8 @@ describe("Activity placement integration", () => {
 
     await userEvent.click(await screen.findByText("ルート"));
 
-    expect(await screen.findByText("追加先を選択")).toBeInTheDocument();
+    // 編集モードに親（基準）指定UIが表示される（バグ⑥対応でボタン文言が変更された）
+    expect(await screen.findByRole("button", { name: "親を指定する" })).toBeInTheDocument();
   });
 
   it("TC-AAB-13: 『基準の後ろ』で作成すると基準アクティビティが完了する", async () => {

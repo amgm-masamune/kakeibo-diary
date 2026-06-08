@@ -5,12 +5,14 @@ import type { IconName } from "@/components/icons/Icon";
  * ユーザー定義の ActivityType 体系とは独立しており、ActivityType から kind を導出する
  *（一致しない場合は "rest" にフォールバック）ことで、カスタムタイプがあっても
  * UI が統一された色・アイコン・ラベルを選択できるようにしている。
+ * "none" は種類が未指定の場合に使用する。バッジを表示せず、kind バーはグレーとなる。
  */
 export type Kind =
   | "meal" | "morning" | "lunch" | "dinner" | "eatout" | "cook"
   | "move" | "transit" | "pay" | "sight" | "sightsee" | "shopping"
   | "routine" | "task" | "study" | "onsen" | "bath" | "walk"
-  | "sleep" | "rest" | "lodging";
+  | "sleep" | "rest" | "lodging"
+  | "none";
 
 export interface KindStyle {
   label: string;
@@ -52,6 +54,8 @@ export const KIND_STYLES: Record<Kind, KindStyle> = {
   // その他
   sleep:    { label: "睡眠",       color: "var(--kind-event-sleep)", soft: "var(--kind-event-sleep-soft)", textColor: "#fff",                   icon: "moon" },
   lodging:  { label: "滞在",       color: "var(--kind-lodging)",   soft: "var(--kind-lodging-soft)",   textColor: "var(--kind-lodging-text)",   icon: "home" },
+  // 種類未指定。バッジを表示せず、kind バーはグレーとなる（バグ⑦対応）。
+  none:     { label: "無し",       color: "var(--kind-default)",   soft: "var(--kind-default-soft)",   textColor: "var(--kind-default-text)",   icon: "cloud" },
 };
 
 /**
@@ -61,7 +65,7 @@ export const KIND_STYLES: Record<Kind, KindStyle> = {
  * これはプロトタイプ風の簡易分類である。
  */
 export function inferKind(typeName: string | null | undefined): Kind {
-  if (!typeName) return "rest";
+  if (!typeName) return "none";
   const n = typeName;
   if (/朝食|breakfast/i.test(n)) return "morning";
   if (/昼食|lunch/i.test(n)) return "lunch";
