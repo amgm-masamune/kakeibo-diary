@@ -48,7 +48,9 @@ export function resolveTimeConstraints(input: ResolveInput): ConstraintResult {
     let nextStart = aStart;
     let nextEnd = aEnd;
     if (currentStart < aStart) nextStart = currentStart;
-    if (currentEnd !== null && (aEnd === null || currentEnd > aEnd)) nextEnd = currentEnd;
+    // 進行中の親（aEnd === null）は子の追加・編集では完了させない（要件 L111・バグ⑧）。
+    // 親が既に完了している場合に限り、子が親の終了をはみ出すなら終了時刻を延長する。
+    if (currentEnd !== null && aEnd !== null && currentEnd > aEnd) nextEnd = currentEnd;
 
     if (nextStart !== aStart || nextEnd !== aEnd) {
       updates.set(ancestor.id, { startedAt: nextStart, endedAt: nextEnd });

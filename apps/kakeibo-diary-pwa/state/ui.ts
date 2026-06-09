@@ -46,7 +46,18 @@ export const createSheetDefaultTypeIdAtom = atom<string | null>(null);
 
 export type DrawerIntent =
   | { mode: "edit"; activityId: ActivityId }
-  | { mode: "create"; presetTitle?: string; presetTypeId?: string | null; anchorId?: ActivityId; showAnchorSelect?: boolean; continueFromLast?: boolean }
+  | {
+      mode: "create";
+      presetTitle?: string;
+      presetTypeId?: string | null;
+      anchorId?: ActivityId;
+      /** 配置モード（"child" = 基準の子として作成・新規⑨）。未指定時は "after"。 */
+      placement?: "after" | "child";
+      /** 明示的なデフォルト開始時刻（ISO 日時文字列・新規⑨の子作成で使用）。 */
+      startedAt?: string;
+      showAnchorSelect?: boolean;
+      continueFromLast?: boolean;
+    }
   | { mode: "createSleep" };
 
 /** 統合編集ドロワーの表示意図。null = 閉じている。 */

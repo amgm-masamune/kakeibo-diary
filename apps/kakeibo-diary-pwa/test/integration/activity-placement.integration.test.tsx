@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { screen, cleanup } from "@testing-library/react";
+import { screen, cleanup, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { KakeiboDB } from "@/lib/db";
 import { setupTestDb, cleanupTestDb } from "@/test/test-db";
@@ -278,6 +278,85 @@ describe("アクティビティ作成の2系統（TC-ACR）", () => {
 
     // 未完了で最も子孫の「子」アクティビティが基準として表示されている
     expect(await screen.findByText("子")).toBeInTheDocument();
+  });
+
+  it("TC-ACR-05: 「続けて追加」から子に追加で保存すると基準は未完了のままで新規は基準の子で作成される", async () => {
+    await seedDailyWithSleep(testDb);
+    const { deepest } = await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    // 「続けて追加」ボタンでドロワーを開く
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
+
+    // 「子に追加」に切り替えてタイトルを入力して保存
+    await userEvent.click(await screen.findByRole("button", { name: "子に追加" }));
+    const titleInput = await screen.findByLabelText("アクティビティ名");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "子として作成");
+
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+
+    // 基準アクティビティ（deepest）は未完了のまま（endedAt が null）
+    const deepestAfter = await testDb.activities.get(deepest);
+    expect(deepestAfter?.endedAt).toBeNull();
+
+    // 新規アクティビティは基準の子（parentId = deepest）で作成される
+    const allActivities = await testDb.activities.toArray();
+    const newActivity = allActivities.find((a) => a.title === "子として作成");
+    expect(newActivity).toBeDefined();
+    expect(newActivity?.parentId).toBe(deepest);
+  });
+
+  it("TC-ACR-06: ＋ボタンから基準を選択し子に追加で保存すると基準は未完了のまま", async () => {
+    await seedDailyWithSleep(testDb);
+    const { deepest } = await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    // ＋ボタンでドロワーを開く（anchor 自動選択なし）
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+    // 基準を選択して「子」をアンカーにする
+    await userEvent.click(await screen.findByRole("button", { name: "基準を選択" }));
+    await userEvent.click(await screen.findByText("基準アクティビティを選択"));
+    // ポップアップ内の「子」ボタンをクリック
+    const popupButtons = await screen.findAllByText("子");
+    await userEvent.click(popupButtons[popupButtons.length - 1]);
+    // 子に追加へ切り替え
+    await userEvent.click(await screen.findByRole("button", { name: "子に追加" }));
+
+    const titleInput = await screen.findByLabelText("アクティビティ名");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "FAB子作成");
+
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+
+    const deepestAfter = await testDb.activities.get(deepest);
+    expect(deepestAfter?.endedAt).toBeNull();
+  });
+
+  it("TC-ACR-07: 終了時刻を持つ子を進行中の基準に追加しても基準は完了しない（バグ⑧）", async () => {
+    await seedDailyWithSleep(testDb);
+    const { deepest } = await seedPlacementActivities();
+
+    renderWithProviders(<DailyPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "続けて追加" }));
+    await userEvent.click(await screen.findByRole("button", { name: "子に追加" }));
+
+    const titleInput = await screen.findByLabelText("アクティビティ名");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "終了済みの子");
+
+    // 子に開始・終了時刻を設定（子は完了済み）
+    fireEvent.change(screen.getByLabelText("開始"), { target: { value: "2026-05-28T09:00" } });
+    fireEvent.change(screen.getByLabelText("終了"), { target: { value: "2026-05-28T10:00" } });
+
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+
+    // 基準（deepest=進行中）は終了済みの子を追加しても未完了のまま（要件 L111・バグ⑧）
+    const deepestAfter = await testDb.activities.get(deepest);
+    expect(deepestAfter?.endedAt).toBeNull();
   });
 
   it("TC-ACR-04: 「続けて追加」から後ろに追加で保存すると基準が完了し新規は基準の兄弟で作成される", async () => {

@@ -5,7 +5,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { KindIcon } from "@/components/icons/Icon";
 import { inferKind } from "@/lib/domain/kind";
-import { toDatetimeLocalInput, fromDatetimeLocalInput } from "@/lib/formatters";
+import { toDatetimeLocalInput, fromDatetimeLocalInput, todayYmd } from "@/lib/formatters";
 import {
   newDrawerSession,
   createActivityTracked,
@@ -13,7 +13,12 @@ import {
   deleteActivity,
   saveActivityDraft,
   completeActivity,
+  listChildren,
 } from "@/lib/db/activities";
+import {
+  computeChildStartedAt,
+  computeCreateDefaultStartedAt,
+} from "@/lib/domain/activity-placement";
 import { makeEmptyDraft } from "@/lib/domain/tag-presets";
 import { newActivityId } from "@/lib/domain/ids";
 import { db } from "@/lib/db";
@@ -160,6 +165,11 @@ export function ActivityDrawer({
   const initializedIntentRef = useRef<typeof intent>(null);
   /** edit モードでドロワーを開いた時点のフォームスナップショット（変更なしキャンセル判定用・新規④）。 */
   const initialSnapshotRef = useRef<string>("");
+  /**
+   * 自動算出した開始時刻入力値（過去日デフォルトが後から確定したときの追従判定用・新規⑩）。
+   * ユーザーが手入力した場合は startInput がこの値と一致しなくなるため、上書きしない。
+   */
+  const autoStartInputRef = useRef<string>("");
 
   const isOpen = intent !== null;
   const isCreate = intent?.mode === "create" || intent?.mode === "createSleep";
@@ -170,8 +180,23 @@ export function ActivityDrawer({
     if (!isOpen || !isCreate) return;
 
     const isNewIntent = initializedIntentRef.current !== intent;
-    const defaultStart = new Date().toISOString();
+    // 明示的な開始時刻（新規⑨の子作成）があればそれを優先。
+    // 無ければ過去日デフォルト（新規⑩: 見ているデイリーの開始時刻）を算出する。
+    const explicitStart = intent.mode === "create" ? intent.startedAt : undefined;
+    const defaultStart =
+      explicitStart ??
+      computeCreateDefaultStartedAt({
+        focusedDate,
+        today: todayYmd(),
+        dailyStartedAt,
+        nowIso: new Date().toISOString(),
+      });
     const defaultDate = defaultStart.slice(0, 10);
+    // 過去日デフォルト（見ているデイリーの開始時刻）が後から確定するケースに追従するための値。
+    const pastDateDefault =
+      explicitStart === undefined && focusedDate !== todayYmd() && dailyStartedAt
+        ? dailyStartedAt
+        : undefined;
 
     if (isNewIntent) {
       initializedIntentRef.current = intent;
@@ -186,11 +211,15 @@ export function ActivityDrawer({
       const presetTitle = intent.mode === "create" ? (intent.presetTitle ?? "") : "";
       const presetTypeId = intent.mode === "create" ? (intent.presetTypeId ?? null) : null;
       const hasPreset = Boolean(presetTitle || presetTypeId);
+      // 明示的な基準（新規⑨の子作成）が指定されていればそれを使う。
+      const explicitAnchorId = intent.mode === "create" ? intent.anchorId : undefined;
+      const explicitPlacement = intent.mode === "create" ? intent.placement : undefined;
       // shouldAutoAnchor: 「続けて追加」または プリセット起動の場合のみ anchor を自動選択する（§2.5.1）
       const shouldAutoAnchor = (intent.mode === "create" && intent.continueFromLast === true) || hasPreset;
 
-      const anchor = shouldAutoAnchor ? findDeepestOngoing(allActivities, activityTypesById) : null;
-      setAnchorId(anchor?.id ?? null);
+      const autoAnchor = shouldAutoAnchor ? findDeepestOngoing(allActivities, activityTypesById) : null;
+      const initialAnchorId = explicitAnchorId ?? autoAnchor?.id ?? null;
+      setAnchorId(initialAnchorId);
 
       setTitle(intent.mode === "createSleep" ? "就寝" : presetTitle);
       setBody("");
@@ -199,17 +228,24 @@ export function ActivityDrawer({
           ? (Array.from(activityTypesById.values()).find((t) => t.isSleep)?.id ?? null)
           : (presetTypeId as ActivityTypeId | null),
       );
-      setStartInput(toDatetimeLocalInput(defaultStart));
+      const startInputValue = toDatetimeLocalInput(defaultStart);
+      setStartInput(startInputValue);
+      autoStartInputRef.current = startInputValue;
       setEndInput("");
       setEditorMode("normal");
       setPayments([newPaymentRow(defaultDate)]);
       setProjectIds([]);
       setProjectSearch("");
-      setPlacementMode("after");
+      setPlacementMode(explicitPlacement ?? "after");
 
       // pre-image を同期的に記録してからアクティビティを作成する（TC-RBK-03: キャンセル時の確実な削除）
       const newId = newActivityId() as ActivityId;
       session.originals.set(newId, null);
+
+      // 子として作成する場合は、空ドラフトを最初から基準の子として作る。
+      // ルート兄弟として作ると §4.2（兄弟衝突）で基準の終了時刻を巻き込みかねないため。
+      const emptyParentId =
+        explicitPlacement === "child" ? (explicitAnchorId ?? null) : null;
 
       void (async () => {
         try {
@@ -218,6 +254,7 @@ export function ActivityDrawer({
           draft.title = "";
           draft.startedAt = defaultStart;
           draft.endedAt = null;
+          draft.parentId = emptyParentId;
           const { saveActivityDraft } = await import("@/lib/db/activities");
           await saveActivityDraft({ draft });
           activityIdRef.current = newId;
@@ -237,11 +274,20 @@ export function ActivityDrawer({
         const anchor = findDeepestOngoing(allActivities, activityTypesById);
         if (anchor) setAnchorId(anchor.id);
       }
+      // 過去日デフォルト（見ているデイリーの開始時刻）が後から確定したら、
+      // ユーザーが手入力していない限り開始時刻入力を追従させる（新規⑩）。
+      if (pastDateDefault) {
+        const newInput = toDatetimeLocalInput(pastDateDefault);
+        if (startInput === autoStartInputRef.current && startInput !== newInput) {
+          setStartInput(newInput);
+          autoStartInputRef.current = newInput;
+        }
+      }
       if (dailyStartedAt && payments.length > 0 && payments[0].paidAt !== defaultDate) {
         setPayments((prev) => prev.map((p, i) => (i === 0 ? { ...p, paidAt: defaultDate } : p)));
       }
     }
-  }, [isOpen, isCreate, intent, allActivities, dailyStartedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen, isCreate, intent, allActivities, dailyStartedAt, focusedDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ====== 初期化: edit mode ======
   useEffect(() => {
@@ -391,10 +437,13 @@ export function ActivityDrawer({
     handleClose();
   }
 
-  async function handleSave(): Promise<void> {
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+  /**
+   * 現在のフォーム内容を DB に永続化する（ドロワーは閉じない）。
+   * handleSave と handleCreateChild（子作成前の親保存）で共有する。
+   */
+  async function persistCurrentDraft(): Promise<void> {
     const id = activityIdRef.current;
-    if (!id) { handleClose(); return; }
+    if (!id) return;
 
     const startIso = startInput ? fromDatetimeLocalInput(startInput) : new Date().toISOString();
     const endIso = endInput ? fromDatetimeLocalInput(endInput) : null;
@@ -422,21 +471,19 @@ export function ActivityDrawer({
         appliedUntil: endDate,
       }));
 
-    // 配置永続化: anchor と placementMode から parentId を導出する（§2.5.3）
-    if (isCreate && anchor) {
-      if (placementMode === "after") {
-        // 後ろに追加: anchor の兄弟として作成（parentId = anchor.parentId）
+    // 配置永続化: anchorId と placementMode から parentId を導出する（§2.5.3）
+    if (isCreate) {
+      if (placementMode === "child" && anchorId) {
+        // 子に追加: anchor の子として作成（parentId = anchorId）。基準は未完了のまま。
+        draft.parentId = anchorId;
+      } else if (placementMode === "after" && anchor) {
+        // 後ろに追加: anchor の兄弟として作成し、基準を完了する（endedAt = 新規の startedAt）
         draft.parentId = anchor.parentId;
-        // 基準を完了する（endedAt = 新規の startedAt）
         await completeActivity(anchor.id, startIso);
       } else {
-        // 子に追加: anchor の子として作成（parentId = anchor.id）
-        draft.parentId = anchor.id;
-        // 基準は未完了のまま（何もしない）
+        // anchor なし: ルートとして作成（parentId = null）
+        draft.parentId = null;
       }
-    } else if (isCreate && !anchor) {
-      // anchor なし: ルートとして作成（parentId = null）
-      draft.parentId = null;
     } else if (isEdit) {
       // 編集モード: 編集ドロワーで変更した parentId を反映する（バグ⑥対応）
       // editParentId は edit 初期化時に既存の parentId で設定し、
@@ -445,9 +492,45 @@ export function ActivityDrawer({
     }
 
     await saveActivityDraft({ draft });
+  }
+
+  async function handleSave(): Promise<void> {
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    const id = activityIdRef.current;
+    if (!id) { handleClose(); return; }
+
+    await persistCurrentDraft();
     // セッションをクリアして handleClose でのロールバックを防ぐ
     sessionRef.current = newDrawerSession();
     handleClose();
+  }
+
+  /**
+   * 編集中のアクティビティを親として、子アクティビティの作成ドロワーを開く（新規⑨）。
+   * 子のデフォルト開始時刻は「リアルタイム記録か／過去の記録の追加か」で決まる
+   * （computeChildStartedAt）。
+   */
+  async function handleCreateChild(): Promise<void> {
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    const id = activityIdRef.current;
+    if (!id) return;
+
+    // 親（編集中アクティビティ）の最新の編集内容を保存しておく（プロジェクト等の取りこぼし防止）
+    await persistCurrentDraft();
+
+    // 親の現在の時刻（フォーム値）と既存の子から、子のデフォルト開始時刻を算出する
+    const parentStarted = startInput ? fromDatetimeLocalInput(startInput) : new Date().toISOString();
+    const parentEnded = endInput ? fromDatetimeLocalInput(endInput) : null;
+    const children = await listChildren(id);
+    const childStart = computeChildStartedAt(
+      { startedAt: parentStarted, endedAt: parentEnded },
+      children,
+      new Date().toISOString(),
+    );
+
+    // 親の編集はすでに永続化済みなので、ロールバック対象から外して作成ドロワーへ切り替える
+    sessionRef.current = newDrawerSession();
+    setIntent({ mode: "create", anchorId: id, placement: "child", startedAt: childStart });
   }
 
   function handlePlacementMode(mode: PlacementMode): void {
@@ -739,6 +822,17 @@ export function ActivityDrawer({
                 </button>
               )}
             </div>
+          )}
+
+          {/* 子アクティビティを作成（新規⑨）: このアクティビティを親とした作成ドロワーを開く */}
+          {isEdit && (
+            <button
+              type="button"
+              onClick={() => void handleCreateChild()}
+              className="mb-4 w-full py-2 rounded-lg border border-dashed border-accent-300 text-sm font-medium text-accent-600 cursor-pointer bg-transparent flex items-center justify-center gap-1"
+            >
+              <span aria-hidden="true">＋</span>子アクティビティを作成
+            </button>
           )}
 
           {/* ====== 支払いモード UI ====== */}
