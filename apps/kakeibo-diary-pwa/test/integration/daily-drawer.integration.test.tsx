@@ -374,4 +374,29 @@ describe("DailyDrawer integration", () => {
       expect(d1after!.endSeparatorId).toBe("sB");
     });
   });
+
+  it("TC-DT4-06: デイリードロワーの開始/終了に日付欄が表示され、開始の日付欄を変更すると境界の日付が更新される", async () => {
+    await seedDailyWithSleep(testDb);
+
+    renderWithProviders(<DailyPage />);
+
+    // デイリードロワーを開く
+    await userEvent.click(await screen.findByText("起床メモ"));
+
+    // 開始に日付欄が表示されること
+    expect(await screen.findByLabelText("開始 日付")).toBeInTheDocument();
+    // 開始時刻欄（HH:mm）も引き続き表示される
+    expect(screen.getByLabelText("開始時刻")).toBeInTheDocument();
+
+    // 開始の日付欄を別の日付に変更
+    const startDateInput = screen.getByLabelText("開始 日付");
+    fireEvent.change(startDateInput, { target: { value: "2026-05-27" } });
+
+    // 境界（Separator）の日付が 2026-05-27 に更新されること
+    await waitFor(async () => {
+      const sep = await testDb.separators.get("sep-start");
+      const sepDate = new Date(sep!.at).toLocaleDateString("sv-SE");
+      expect(sepDate).toBe("2026-05-27");
+    });
+  });
 });

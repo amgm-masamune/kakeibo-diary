@@ -92,3 +92,30 @@ export function toDatetimeLocalInput(iso: string): string {
 export function fromDatetimeLocalInput(local: string): string {
   return new Date(local).toISOString();
 }
+
+/**
+ * "YYYY-MM-DDTHH:mm" 形式のローカル datetime-local 文字列を日付部と時刻部に分割する。
+ * 空文字の場合は両方空文字を返す。
+ */
+export function splitDateTime(local: string): { date: string; time: string } {
+  if (!local) return { date: "", time: "" };
+  const [date = "", time = ""] = local.split("T");
+  return { date, time };
+}
+
+/**
+ * 日付（YYYY-MM-DD）と時刻（HH:mm）を "YYYY-MM-DDTHH:mm" 形式に結合する。
+ * date が空なら ""（無効）。time が空なら "00:00" を補う。
+ */
+export function joinDateTime(date: string, time: string): string {
+  if (!date) return "";
+  return `${date}T${time || "00:00"}`;
+}
+
+/**
+ * ローカル日付（YYYY-MM-DD）と時刻（HH:mm）を ISO 日時文字列に変換する。
+ * `new Date(\`${ymd}T${hhmm}:00\`).toISOString()` 相当。
+ */
+export function combineLocalDateTime(ymd: string, hhmm: string): string {
+  return new Date(`${ymd}T${hhmm}:00`).toISOString();
+}

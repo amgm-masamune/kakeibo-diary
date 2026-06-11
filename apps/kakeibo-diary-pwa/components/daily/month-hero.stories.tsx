@@ -17,27 +17,31 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** デフォルト表示（折りたたみ状態） */
-export const Default: Story = {
+/** 週モード（前/次は左右矢印） */
+export const WeekMode: Story = {
   args: {
     year: 2026,
     month: 5,
     activityCount: 42,
     totalSpent: 123456,
-    isExpanded: false,
-    onToggle: () => {},
+    mode: "week",
+    onPrev: () => {},
+    onNext: () => {},
+    onToday: () => {},
   },
 };
 
-/** 展開状態 */
-export const Expanded: Story = {
+/** 月モード（前/次は上下矢印） */
+export const MonthMode: Story = {
   args: {
     year: 2026,
     month: 5,
     activityCount: 42,
     totalSpent: 123456,
-    isExpanded: true,
-    onToggle: () => {},
+    mode: "month",
+    onPrev: () => {},
+    onNext: () => {},
+    onToday: () => {},
   },
 };
 
@@ -48,8 +52,10 @@ export const ZeroSpent: Story = {
     month: 1,
     activityCount: 0,
     totalSpent: 0,
-    isExpanded: false,
-    onToggle: () => {},
+    mode: "week",
+    onPrev: () => {},
+    onNext: () => {},
+    onToday: () => {},
   },
 };
 
@@ -60,7 +66,9 @@ export const LargeAmount: Story = {
     month: 12,
     activityCount: 150,
     totalSpent: 9876543,
-    isExpanded: false,
-    onToggle: () => {},
+    mode: "month",
+    onPrev: () => {},
+    onNext: () => {},
+    onToday: () => {},
   },
 };

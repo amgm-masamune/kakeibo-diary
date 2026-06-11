@@ -16,7 +16,7 @@ export type Importance = "low" | "medium" | "high";
 export interface Payment {
   amount: number;
   labelId: PaymentLabelId | null;
-  /** ISO 日付文字列 YYYY-MM-DD */
+  /** ISO 日時文字列（日付のみの旧データ YYYY-MM-DD とも互換） */
   paidAt: string;
   /** ISO 日付文字列 YYYY-MM-DD */
   appliedFrom: string;

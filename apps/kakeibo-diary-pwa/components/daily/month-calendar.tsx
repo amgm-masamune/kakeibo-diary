@@ -1,9 +1,13 @@
 import type React from "react";
+import {
+  DEFAULT_WEEK_START,
+  monthLeadingBlanks,
+  weekdayHeaders,
+  type WeekStartDay,
+} from "@/lib/domain/calendar";
 
 const SELECTED_BG =
   "linear-gradient(150deg, var(--accent-400) 0%, var(--accent-500) 55%, var(--accent-600) 100%)";
-
-const WEEKDAY_HEADERS = ["日", "月", "火", "水", "木", "金", "土"] as const;
 
 /** MonthCalendar に渡すプロパティ。 */
 export interface MonthCalendarProps {
@@ -16,12 +20,15 @@ export interface MonthCalendarProps {
   today: string;
   /** 日番号（1〜31）→ アクティビティ件数 */
   dotCountByDay: Record<number, number>;
+  /** 週の開始曜日（0=日, 1=月, 5=金, 6=土）。既定は日曜。 */
+  weekStart?: WeekStartDay;
   onSelect: (date: string) => void;
 }
 
 /**
  * 月単位のグリッドカレンダー。
  * 選択日はグラデーション背景、活動がある日はバー状のドットで示す。
+ * 週の起点は `weekStart` に従い、週カレンダーと揃える。
  */
 export function MonthCalendar({
   year,
@@ -29,13 +36,15 @@ export function MonthCalendar({
   selectedDate,
   today,
   dotCountByDay,
+  weekStart = DEFAULT_WEEK_START,
   onSelect,
 }: MonthCalendarProps): React.ReactElement {
-  const firstDow = new Date(year, month - 1, 1).getDay();
   const totalDays = new Date(year, month, 0).getDate();
+  const leadingBlanks = monthLeadingBlanks(year, month, weekStart);
+  const headers = weekdayHeaders(weekStart);
 
   const cells: (number | null)[] = [];
-  for (let i = 0; i < firstDow; i++) cells.push(null);
+  for (let i = 0; i < leadingBlanks; i++) cells.push(null);
   for (let d = 1; d <= totalDays; d++) cells.push(d);
   while (cells.length % 7 !== 0) cells.push(null);
 
@@ -43,22 +52,25 @@ export function MonthCalendar({
     <div className="px-4 pt-1 pb-3.5">
       {/* 曜日ヘッダー */}
       <div className="grid grid-cols-7 mb-1">
-        {WEEKDAY_HEADERS.map((h, i) => (
-          <div
-            key={h}
-            className="text-xs text-center pb-1"
-            style={{
-              color:
-                i === 0
-                  ? "#C44A3B"
-                  : i === 6
-                  ? "var(--accent-600)"
-                  : "var(--text-tertiary)",
-            }}
-          >
-            {h}
-          </div>
-        ))}
+        {headers.map((h, i) => {
+          const dow = (weekStart + i) % 7;
+          return (
+            <div
+              key={h}
+              className="text-xs text-center pb-1"
+              style={{
+                color:
+                  dow === 0
+                    ? "#C44A3B"
+                    : dow === 6
+                    ? "var(--accent-600)"
+                    : "var(--text-tertiary)",
+              }}
+            >
+              {h}
+            </div>
+          );
+        })}
       </div>
 
       {/* 日付グリッド */}

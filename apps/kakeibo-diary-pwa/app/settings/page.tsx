@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BoundaryModeSetting } from "./boundary-mode-setting";
+import { WeekStartSetting } from "./week-start-setting";
 
 export default function SettingsPage() {
   const items = [
@@ -16,6 +17,11 @@ export default function SettingsPage() {
       {/* デイリー境界モード設定（TC-DBM-01） */}
       <div className="mt-4 mx-4 rounded-md border border-border bg-surface overflow-hidden">
         <BoundaryModeSetting />
+      </div>
+
+      {/* 週の開始曜日設定 */}
+      <div className="mt-4 mx-4 rounded-md border border-border bg-surface overflow-hidden">
+        <WeekStartSetting />
       </div>
 
       <ul className="px-4 space-y-2 mt-4">

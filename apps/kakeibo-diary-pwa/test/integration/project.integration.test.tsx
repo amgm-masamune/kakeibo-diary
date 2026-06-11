@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { KakeiboDB } from "@/lib/db";
@@ -10,6 +10,7 @@ import {
   buildActivityType,
   buildProject,
   seedDailyWithSleep,
+  TEST_DATE,
 } from "./fixtures";
 import { buildTimelinePlan } from "@/lib/domain/timeline-plan";
 import type { ActivityId, ProjectId } from "@/lib/domain/types";
@@ -119,5 +120,78 @@ describe("Project integration", () => {
     // child の直前ノードが projectHeader でないことを確認（重複見出しなし）
     const nodeBeforeChild = childNodeIndex > 0 ? plan[childNodeIndex - 1] : undefined;
     expect(nodeBeforeChild?.type).not.toBe("projectHeader");
+  });
+});
+
+// ── TC-DT4-12/14: プロジェクト詳細 - 関連アクティビティのメモ表示（新規⑮⑯） ───
+// next/navigation の useParams を対象 id を返すようにモックする。
+vi.mock("next/navigation", async (importOriginal) => {
+  const original = await importOriginal<typeof import("next/navigation")>();
+  return {
+    ...original,
+    useParams: () => ({ id: "proj-detail-1" }),
+  };
+});
+
+describe("Project detail - 関連アクティビティのメモ表示", () => {
+  it("TC-DT4-12: body があるアクティビティのメモが表示され、body が null のものはメモ要素を出さない", async () => {
+    // next/navigation モックは vi.mock でファイルトップレベルに設定済み
+    const { default: ProjectDetailPage } = await import("@/app/projects/[id]/page");
+
+    const project = buildProject({ id: "proj-detail-1" as ProjectId, title: "メモテストプロジェクト" });
+    const actWithBody = buildActivity({
+      id: "act-body-1" as ActivityId,
+      title: "メモあり活動",
+      body: "これはメモです",
+      projectIds: [project.id],
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: `${TEST_DATE}T09:00:00.000Z`,
+    });
+    const actNoBody = buildActivity({
+      id: "act-nobody-1" as ActivityId,
+      title: "メモなし活動",
+      body: null,
+      projectIds: [project.id],
+      startedAt: `${TEST_DATE}T09:00:00.000Z`,
+      endedAt: `${TEST_DATE}T10:00:00.000Z`,
+    });
+
+    await testDb.projects.add(project);
+    await testDb.activities.bulkAdd([actWithBody, actNoBody]);
+
+    renderWithProviders(<ProjectDetailPage />);
+
+    // メモあり: テキストが表示される
+    expect(await screen.findByText("これはメモです")).toBeInTheDocument();
+    // メモなし: 「メモなし活動」は表示されるが body テキストは存在しない
+    expect(screen.getByText("メモなし活動")).toBeInTheDocument();
+    // body=null のアクティビティにメモ要素は出ない
+    // （「これはメモです」以外のメモ文字列は DOM に存在しないことを確認）
+    expect(screen.queryByText("null")).not.toBeInTheDocument();
+  });
+
+  it("TC-DT4-14: プロジェクト詳細のメモ要素が whitespace-pre-line クラスを持つ", async () => {
+    const { default: ProjectDetailPage } = await import("@/app/projects/[id]/page");
+
+    const project = buildProject({ id: "proj-detail-1" as ProjectId, title: "改行テストプロジェクト" });
+    const actWithBody = buildActivity({
+      id: "act-body-2" as ActivityId,
+      title: "改行メモ活動",
+      body: "行1\n行2",
+      projectIds: [project.id],
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: `${TEST_DATE}T09:00:00.000Z`,
+    });
+
+    await testDb.projects.add(project);
+    await testDb.activities.add(actWithBody);
+
+    renderWithProviders(<ProjectDetailPage />);
+
+    // getByText はデフォルトで正規化（改行→スペース）するため部分マッチで取得する
+    const memoEl = await screen.findByText("行1", { exact: false });
+    const pEl = memoEl.tagName.toLowerCase() === "p" ? memoEl : memoEl.closest("p");
+    expect(pEl).not.toBeNull();
+    expect(pEl?.className).toMatch(/whitespace-pre-line/);
   });
 });

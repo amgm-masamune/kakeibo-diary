@@ -5,7 +5,13 @@ import { useAtom, useAtomValue } from "jotai";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { KindIcon } from "@/components/icons/Icon";
 import { inferKind } from "@/lib/domain/kind";
-import { toDatetimeLocalInput, fromDatetimeLocalInput, todayYmd } from "@/lib/formatters";
+import {
+  toDatetimeLocalInput,
+  fromDatetimeLocalInput,
+  todayYmd,
+  splitDateTime,
+  joinDateTime,
+} from "@/lib/formatters";
 import {
   newDrawerSession,
   createActivityTracked,
@@ -43,11 +49,15 @@ interface PaymentRow {
   note: string;
 }
 
-function newPaymentRow(defaultDate: string): PaymentRow {
+/**
+ * 新しい支払い行を生成する。
+ * @param defaultLocal 既定の支払い時刻（datetime-local 形式 "YYYY-MM-DDTHH:mm"、または日付のみ "YYYY-MM-DD"）
+ */
+function newPaymentRow(defaultLocal: string): PaymentRow {
   return {
     key: Math.random().toString(36).slice(2),
     amount: "",
-    paidAt: defaultDate,
+    paidAt: defaultLocal,
     methodId: "",
     labelId: "",
     note: "",
@@ -233,7 +243,8 @@ export function ActivityDrawer({
       autoStartInputRef.current = startInputValue;
       setEndInput("");
       setEditorMode("normal");
-      setPayments([newPaymentRow(defaultDate)]);
+      // 支払い時刻の既定＝アクティビティ開始の datetime-local（新規⑪c）
+      setPayments([newPaymentRow(startInputValue)]);
       setProjectIds([]);
       setProjectSearch("");
       setPlacementMode(explicitPlacement ?? "after");
@@ -283,8 +294,12 @@ export function ActivityDrawer({
           autoStartInputRef.current = newInput;
         }
       }
-      if (dailyStartedAt && payments.length > 0 && payments[0].paidAt !== defaultDate) {
-        setPayments((prev) => prev.map((p, i) => (i === 0 ? { ...p, paidAt: defaultDate } : p)));
+      // 過去日デフォルトが確定したら payment の先頭行も追従させる（focusedDate が過去日の場合のみ）
+      if (focusedDate !== todayYmd() && dailyStartedAt && payments.length > 0) {
+        const newDefaultLocal = toDatetimeLocalInput(dailyStartedAt);
+        if (payments[0].paidAt !== newDefaultLocal) {
+          setPayments((prev) => prev.map((p, i) => (i === 0 ? { ...p, paidAt: newDefaultLocal } : p)));
+        }
       }
     }
   }, [isOpen, isCreate, intent, allActivities, dailyStartedAt, focusedDate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -311,17 +326,22 @@ export function ActivityDrawer({
       }
       const initStart = toDatetimeLocalInput(existing.startedAt);
       const initEnd = existing.endedAt ? toDatetimeLocalInput(existing.endedAt) : "";
+      // edit 初期化: paidAt が ISO 日時（"T" 含む）なら toDatetimeLocalInput で変換、
+      // 日付のみ（旧データ length<=10）なら `${paidAt}T${開始時刻}` とする（新規⑪c）
+      const startLocalTime = toDatetimeLocalInput(existing.startedAt).slice(11, 16);
       const initPayments: PaymentRow[] =
         existing.payments.length > 0
           ? existing.payments.map((p) => ({
               key: Math.random().toString(36).slice(2),
               amount: String(p.amount),
-              paidAt: p.paidAt,
+              paidAt: p.paidAt.includes("T")
+                ? toDatetimeLocalInput(p.paidAt)
+                : `${p.paidAt}T${startLocalTime}`,
               methodId: p.methodId ?? "",
               labelId: p.labelId ?? "",
               note: p.note ?? "",
             }))
-          : [newPaymentRow(existing.startedAt.slice(0, 10))];
+          : [newPaymentRow(toDatetimeLocalInput(existing.startedAt))];
       setTitle(existing.title);
       setBody(existing.body ?? "");
       setTypeId(existing.typeId);
@@ -463,7 +483,9 @@ export function ActivityDrawer({
       .map((p) => ({
         _key: p.key,
         amount: Number(p.amount),
-        paidAt: p.paidAt,
+        // paidAt は datetime-local → ISO 保存（新規⑪c）。日付のみ旧データは変換不要だが
+        // PaymentRow.paidAt は常に datetime-local 形式で持つため fromDatetimeLocalInput で変換
+        paidAt: p.paidAt ? fromDatetimeLocalInput(p.paidAt) : startIso,
         methodId: (p.methodId || undefined) as PaymentMethodId | undefined,
         labelId: (p.labelId || null) as PaymentLabelId | null,
         note: p.note || undefined,
@@ -564,8 +586,9 @@ export function ActivityDrawer({
   }
 
   function handleAddPayment(): void {
-    const defaultDate = startInput ? startInput.slice(0, 10) : (dailyStartedAt?.slice(0, 10) ?? focusedDate);
-    setPayments((prev) => [...prev, newPaymentRow(defaultDate)]);
+    // 支払い時刻の既定＝アクティビティ開始の datetime-local（新規⑪c）
+    const defaultLocal = startInput || (dailyStartedAt ? toDatetimeLocalInput(dailyStartedAt) : `${focusedDate}T00:00`);
+    setPayments((prev) => [...prev, newPaymentRow(defaultLocal)]);
   }
 
   function handleToggleProject(pid: ProjectId): void {
@@ -861,21 +884,35 @@ export function ActivityDrawer({
                           className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
                         />
                       </div>
+                      {/* 支払い時刻: 日付欄＋時刻欄に分割（新規⑪c）*/}
                       <div>
-                        <label htmlFor={`payment-paidat-${i}`}>
+                        <label>
                           <span className="text-[10px] text-text-tertiary font-medium">支払い時刻</span>
                         </label>
-                        <input
-                          id={`payment-paidat-${i}`}
-                          type="date"
-                          aria-label="支払い時刻"
-                          value={p.paidAt}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, paidAt: val } : row));
-                          }}
-                          className="w-full py-2 px-3 border border-border rounded-lg text-sm bg-surface outline-none box-border"
-                        />
+                        <div className="flex gap-1 mt-1">
+                          <input
+                            type="date"
+                            aria-label="支払い時刻 日付"
+                            value={splitDateTime(p.paidAt).date}
+                            onChange={(e) => {
+                              const newDate = e.target.value;
+                              const newLocal = joinDateTime(newDate, splitDateTime(p.paidAt).time || "00:00");
+                              setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, paidAt: newLocal } : row));
+                            }}
+                            className="flex-1 min-w-0 py-2 px-2 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                          />
+                          <input
+                            type="time"
+                            aria-label="支払い時刻 時刻"
+                            value={splitDateTime(p.paidAt).time}
+                            onChange={(e) => {
+                              const newTime = e.target.value;
+                              const newLocal = joinDateTime(splitDateTime(p.paidAt).date, newTime);
+                              setPayments((prev) => prev.map((row, idx) => idx === i ? { ...row, paidAt: newLocal } : row));
+                            }}
+                            className="flex-1 min-w-0 py-2 px-2 border border-border rounded-lg text-sm bg-surface outline-none box-border"
+                          />
+                        </div>
                       </div>
                       <div>
                         <label htmlFor={`payment-method-${i}`}>
@@ -969,33 +1006,66 @@ export function ActivityDrawer({
             </div>
           )}
 
-          {/* ====== 開始/終了時刻 ====== */}
+          {/* ====== 開始/終了時刻（日付欄＋時刻欄に分割・新規⑪a）====== */}
           <div className="flex gap-2 mb-4">
             <div className="flex-1">
-              <label htmlFor="drawer-start">
-                <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1">開始</div>
-              </label>
-              <input
-                id="drawer-start"
-                type="datetime-local"
-                aria-label="開始"
-                value={startInput}
-                onChange={(e) => handleStartChange(e.target.value)}
-                className="w-full py-2 px-2.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
-              />
+              <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1">開始</div>
+              <div className="flex gap-1">
+                <input
+                  type="date"
+                  aria-label="開始 日付"
+                  value={splitDateTime(startInput).date}
+                  onChange={(e) => {
+                    const newDate = e.target.value;
+                    handleStartChange(joinDateTime(newDate, splitDateTime(startInput).time || "00:00"));
+                  }}
+                  className="flex-1 min-w-0 py-2 px-1.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
+                />
+                <input
+                  type="time"
+                  aria-label="開始 時刻"
+                  value={splitDateTime(startInput).time}
+                  onChange={(e) => {
+                    const newTime = e.target.value;
+                    handleStartChange(joinDateTime(splitDateTime(startInput).date, newTime));
+                  }}
+                  className="flex-1 min-w-0 py-2 px-1.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
+                />
+              </div>
             </div>
             <div className="flex-1">
-              <label htmlFor="drawer-end">
-                <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1">終了</div>
-              </label>
-              <input
-                id="drawer-end"
-                type="datetime-local"
-                aria-label="終了"
-                value={endInput}
-                onChange={(e) => handleEndChange(e.target.value)}
-                className="w-full py-2 px-2.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
-              />
+              <div className="text-[10px] font-semibold tracking-[.1em] text-text-tertiary uppercase mb-1">終了</div>
+              <div className="flex gap-1">
+                <input
+                  type="date"
+                  aria-label="終了 日付"
+                  value={splitDateTime(endInput).date}
+                  onChange={(e) => {
+                    const newDate = e.target.value;
+                    if (!newDate) {
+                      handleEndChange("");
+                    } else {
+                      handleEndChange(joinDateTime(newDate, splitDateTime(endInput).time || "00:00"));
+                    }
+                  }}
+                  className="flex-1 min-w-0 py-2 px-1.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
+                />
+                <input
+                  type="time"
+                  aria-label="終了 時刻"
+                  value={splitDateTime(endInput).time}
+                  onChange={(e) => {
+                    const newTime = e.target.value;
+                    if (!newTime && !splitDateTime(endInput).date) {
+                      handleEndChange("");
+                    } else {
+                      const date = splitDateTime(endInput).date || splitDateTime(startInput).date;
+                      handleEndChange(joinDateTime(date, newTime));
+                    }
+                  }}
+                  className="flex-1 min-w-0 py-2 px-1.5 border border-border-strong rounded-lg text-xs bg-surface outline-none box-border"
+                />
+              </div>
             </div>
           </div>
 

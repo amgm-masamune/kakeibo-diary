@@ -159,7 +159,7 @@ export function ActivityCard({
       {activity.body && (
         <p
           className={clsx(
-            "mt-1.5 text-xs leading-relaxed text-text-secondary overflow-hidden",
+            "mt-1.5 text-xs leading-relaxed text-text-secondary overflow-hidden whitespace-pre-line",
             "[display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical]",
           )}
         >

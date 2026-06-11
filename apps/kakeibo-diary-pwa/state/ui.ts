@@ -3,10 +3,20 @@ import type { DailyId } from "@/lib/domain/types";
 import { atomWithStorage } from "jotai/utils";
 import type { Activity, ActivityId } from "@/lib/domain/types";
 import { todayYmd } from "@/lib/formatters";
+import { DEFAULT_WEEK_START, type WeekStartDay } from "@/lib/domain/calendar";
 
 /** デイリーページ上部のカレンダー表示モード。 */
 export type CalendarMode = "week" | "month";
 export const calendarModeAtom = atomWithStorage<CalendarMode>("ui.calendarMode", "week");
+
+/**
+ * 週の開始曜日（0=日, 1=月, 5=金, 6=土）。
+ * 週カレンダー・月カレンダーの両方の週の起点に使う。
+ */
+export const weekStartDayAtom = atomWithStorage<WeekStartDay>(
+  "ui.weekStartDay",
+  DEFAULT_WEEK_START,
+);
 
 /** タイムラインにプロジェクトブロックヘッダーを表示するかどうか。 */
 export const showProjectHeaderAtom = atomWithStorage<boolean>("ui.showProjectHeader", true);

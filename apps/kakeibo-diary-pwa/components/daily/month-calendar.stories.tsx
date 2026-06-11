@@ -79,3 +79,29 @@ export const NoDots: Story = {
     onSelect: () => {},
   },
 };
+
+/** 月曜始まり（weekStart=1） */
+export const MondayStart: Story = {
+  args: {
+    year: 2026,
+    month: 5,
+    selectedDate: "2026-05-27",
+    today: "2026-05-27",
+    dotCountByDay: { 1: 2, 15: 3, 27: 1 },
+    weekStart: 1,
+    onSelect: () => {},
+  },
+};
+
+/** 土曜始まり（weekStart=6） */
+export const SaturdayStart: Story = {
+  args: {
+    year: 2026,
+    month: 5,
+    selectedDate: "2026-05-27",
+    today: "2026-05-27",
+    dotCountByDay: { 1: 2, 15: 3, 27: 1 },
+    weekStart: 6,
+    onSelect: () => {},
+  },
+};

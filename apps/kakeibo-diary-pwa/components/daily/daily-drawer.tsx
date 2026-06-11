@@ -10,7 +10,7 @@ import {
 } from "@/lib/db/dailies";
 import { newDrawerSession, rollbackSession } from "@/lib/db/activities";
 import { findAdjacentDailies } from "@/lib/domain/daily-boundaries";
-import { formatTime } from "@/lib/formatters";
+import { formatTime, localYmd, combineLocalDateTime } from "@/lib/formatters";
 import { db } from "@/lib/db";
 import type { Activity, ResolvedDaily, SeparatorId, DailyId } from "@/lib/domain/types";
 import type { DrawerSession } from "@/lib/db/activities";
@@ -72,6 +72,13 @@ const timeInputStyle: React.CSSProperties = {
   fontSize: 16,
 };
 
+const dateInputStyle: React.CSSProperties = {
+  padding: "8px 10px",
+  borderRadius: 8,
+  border: "1px solid #ddd",
+  fontSize: 14,
+};
+
 const sectionLabelStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 700,
@@ -97,6 +104,10 @@ export function DailyDrawer({
 
   const [startInput, setStartInput] = useState<string>("");
   const [endInput, setEndInput] = useState<string>("");
+  /** 開始境界の日付（YYYY-MM-DD）。新規⑪dで追加。 */
+  const [startDateInput, setStartDateInput] = useState<string>("");
+  /** 終了境界の日付（YYYY-MM-DD または ""）。新規⑪dで追加。 */
+  const [endDateInput, setEndDateInput] = useState<string>("");
   const [body, setBody] = useState<string>("");
   /** 進行中デイリーの終了時刻を入力モードにしているか（プレースホルダをタップで切替）。 */
   const [endEditing, setEndEditing] = useState<boolean>(false);
@@ -116,6 +127,9 @@ export function DailyDrawer({
     setEndInput(daily.endedAt ? toTimeInput(daily.endedAt) : "");
     setBody(daily.body ?? "");
     setEndEditing(false);
+    // 日付 state の初期化（新規⑪d）
+    setStartDateInput(localYmd(daily.startedAt));
+    setEndDateInput(daily.endedAt ? localYmd(daily.endedAt) : "");
     // 開始時刻＝睡眠の起床時刻（endedAt）が一致する睡眠を探す（新規①）
     const linked = sleepActivities.find((s) => s.endedAt !== null && s.endedAt === daily.startedAt) ?? null;
     setLinkedSleep(linked);
@@ -162,7 +176,20 @@ export function DailyDrawer({
   async function handleStartChange(hhmm: string): Promise<void> {
     setStartInput(hhmm);
     if (!daily?.startSeparatorId || !hhmm) return;
-    const newAt = applyTimeToIso(daily.startedAt, hhmm);
+    // 日付欄（startDateInput）を使って combineLocalDateTime で更新する（新規⑪d）
+    const newAt = combineLocalDateTime(startDateInput || localYmd(daily.startedAt), hhmm);
+    await updateSeparatorTracked(
+      daily.startSeparatorId as SeparatorId,
+      newAt,
+      sessionRef.current,
+    );
+  }
+
+  /** 開始の日付欄を変更したとき境界の日付を更新する（新規⑪d）。 */
+  async function handleStartDateChange(ymd: string): Promise<void> {
+    setStartDateInput(ymd);
+    if (!daily?.startSeparatorId || !ymd) return;
+    const newAt = combineLocalDateTime(ymd, startInput || "00:00");
     await updateSeparatorTracked(
       daily.startSeparatorId as SeparatorId,
       newAt,
@@ -174,25 +201,44 @@ export function DailyDrawer({
     setEndInput(hhmm);
     if (!daily || !hhmm) return;
     if (daily.endSeparatorId) {
-      // 既存の終了境界: その境界自身の日付を保ったまま時分だけ更新する。
-      // 開始時刻（daily.startedAt）を基準にすると日跨ぎデイリーで終了が開始日へずれてしまう。
-      const newAt = applyTimeToIso(daily.endedAt ?? daily.startedAt, hhmm);
+      // 既存の終了境界: endDateInput（日付欄）＋ hhmm で更新する（新規⑪d）。
+      const base = endDateInput || localYmd(daily.endedAt ?? daily.startedAt);
+      const newAt = combineLocalDateTime(base, hhmm);
       await updateSeparatorTracked(
         daily.endSeparatorId as SeparatorId,
         newAt,
         sessionRef.current,
       );
     } else {
-      // 進行中デイリー: 新規 Separator を作成して endSeparatorId を設定する（完了）。
-      // 開始時刻の日付を基準にし、終了が開始以前になる場合は翌日扱い（日跨ぎ）にする。
-      let newAt = applyTimeToIso(daily.startedAt, hhmm);
-      if (Date.parse(newAt) <= Date.parse(daily.startedAt)) {
-        newAt = new Date(Date.parse(newAt) + 24 * 3600 * 1000).toISOString();
+      // 進行中デイリー: endDateInput が指定されていればその日付を使う。
+      // 未指定なら従来の「開始日基準＋終了が開始以前なら翌日扱い(+24h)」フォールバック（新規⑪d）。
+      let newAt: string;
+      if (endDateInput) {
+        newAt = combineLocalDateTime(endDateInput, hhmm);
+      } else {
+        newAt = applyTimeToIso(daily.startedAt, hhmm);
+        if (Date.parse(newAt) <= Date.parse(daily.startedAt)) {
+          newAt = new Date(Date.parse(newAt) + 24 * 3600 * 1000).toISOString();
+        }
       }
       const sepId = await createSeparatorTracked(newAt, sessionRef.current);
       await updateDailySeparatorRefTracked(
         daily.id as DailyId,
         { endSeparatorId: sepId },
+        sessionRef.current,
+      );
+    }
+  }
+
+  /** 終了の日付欄を変更したとき境界の日付を更新する（新規⑪d）。 */
+  async function handleEndDateChange(ymd: string): Promise<void> {
+    setEndDateInput(ymd);
+    if (!daily || !ymd) return;
+    if (daily.endSeparatorId) {
+      const newAt = combineLocalDateTime(ymd, endInput || "00:00");
+      await updateSeparatorTracked(
+        daily.endSeparatorId as SeparatorId,
+        newAt,
         sessionRef.current,
       );
     }
@@ -302,7 +348,7 @@ export function DailyDrawer({
           </h2>
         )}
 
-        {/* 開始時刻 */}
+        {/* 開始時刻（日付欄＋時刻欄・新規⑪d）*/}
         <section style={{ marginBottom: 16 }}>
           <div style={sectionLabelStyle}>開始時刻</div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -317,6 +363,14 @@ export function DailyDrawer({
                 <option value="own">＋新規追加</option>
               </select>
             )}
+            {/* 日付欄（新規⑪d）*/}
+            <input
+              type="date"
+              aria-label="開始 日付"
+              value={startDateInput}
+              onChange={(e) => void handleStartDateChange(e.target.value)}
+              style={dateInputStyle}
+            />
             <input
               type="time"
               aria-label="開始時刻"
@@ -376,13 +430,23 @@ export function DailyDrawer({
               </select>
             )}
             {showEndInput ? (
-              <input
-                type="time"
-                aria-label="終了時刻"
-                value={endInput}
-                onChange={(e) => void handleEndChange(e.target.value)}
-                style={timeInputStyle}
-              />
+              <>
+                {/* 終了の日付欄（showEndInput のときのみ表示・新規⑪d）*/}
+                <input
+                  type="date"
+                  aria-label="終了 日付"
+                  value={endDateInput}
+                  onChange={(e) => void handleEndDateChange(e.target.value)}
+                  style={dateInputStyle}
+                />
+                <input
+                  type="time"
+                  aria-label="終了時刻"
+                  value={endInput}
+                  onChange={(e) => void handleEndChange(e.target.value)}
+                  style={timeInputStyle}
+                />
+              </>
             ) : (
               <button
                 type="button"

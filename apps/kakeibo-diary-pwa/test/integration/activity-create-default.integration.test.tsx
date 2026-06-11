@@ -90,3 +90,20 @@ describe("新規⑩: 過去日のデフォルト開始時刻", () => {
     });
   });
 });
+
+describe("新規⑫: 過去日（デイリー無し）の作成ドロワーの開始日付欄の既定値", () => {
+  it("TC-DT4-09: 過去日（デイリー無し）で作成ドロワーを開くと、開始の日付欄の既定値が focusedDate になる", async () => {
+    // デイリーを作成しない（過去日・デイリー無し）
+    renderWithProviders(<DailyPage />, {
+      initialValues: [[focusedDateAtom as never, PAST]],
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
+
+    // 開始の日付欄の既定値が PAST（focusedDate）であること
+    const startDateInput = await screen.findByLabelText("開始 日付");
+    expect(startDateInput).toHaveValue(PAST);
+    // 今日の日付（TODAY）ではないこと
+    expect(startDateInput).not.toHaveValue(TODAY);
+  });
+});

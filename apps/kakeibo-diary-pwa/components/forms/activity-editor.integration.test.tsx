@@ -50,4 +50,18 @@ describe("ActivityEditor integration", () => {
     expect(saved[0]?.title).toBe("テストアクティビティ");
     expect(pushMock).toHaveBeenCalledWith("/");
   });
+
+  it("TC-DT4-04: 編集ページの開始/終了も日付欄＋時刻欄に分かれている", async () => {
+    render(<ActivityEditor />);
+
+    // 開始日付欄・開始時刻欄が存在すること
+    expect(screen.getByLabelText("開始 日付")).toBeInTheDocument();
+    expect(screen.getByLabelText("開始 時刻")).toBeInTheDocument();
+    // 終了日付欄・終了時刻欄が存在すること
+    expect(screen.getByLabelText("終了 日付")).toBeInTheDocument();
+    expect(screen.getByLabelText("終了 時刻")).toBeInTheDocument();
+    // 結合 datetime-local 欄は存在しないこと
+    expect(screen.queryByLabelText("開始")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("終了")).not.toBeInTheDocument();
+  });
 });

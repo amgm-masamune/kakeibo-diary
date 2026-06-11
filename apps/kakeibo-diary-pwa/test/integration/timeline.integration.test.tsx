@@ -194,7 +194,7 @@ describe("Timeline ネスト表示（要件: 親アクティビティのカー�
     expect(parentCard).toHaveTextContent("サブアクティビティ");
   });
 
-  it("TC-NEW-02: プロジェクト未指定のアクティビティに『未分類』見出しが表示されない", () => {
+  it("TC-NEW-02: プロジェクト未指定のアクティビティ群に「未指定」見出しカードが表示される（新規⑭）", () => {
     const type = buildActivityType({ id: "type-u" as ActivityTypeId, name: "作業" });
     const activity = buildActivity({
       id: "u-1" as ActivityId,
@@ -218,7 +218,100 @@ describe("Timeline ネスト表示（要件: 親アクティビティのカー�
     );
 
     expect(screen.getByText("プロジェクトなし活動")).toBeInTheDocument();
-    expect(screen.queryByText("未分類")).not.toBeInTheDocument();
+    // 「未指定」見出しカードが表示される（新規⑭）
+    expect(screen.getByText("未指定")).toBeInTheDocument();
+  });
+
+  it("TC-DT4-10: プロジェクト指定ありのブロックは従来どおりプロジェクト名見出しが表示される（回帰）", () => {
+    const type = buildActivityType({ id: "type-dt10" as ActivityTypeId, name: "作業" });
+    const project = buildProject({ id: "proj-dt10" as ProjectId, title: "旅行プロジェクト" });
+    const activity = buildActivity({
+      id: "act-dt10" as ActivityId,
+      title: "旅行活動",
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: `${TEST_DATE}T09:00:00.000Z`,
+      typeId: type.id,
+      projectIds: [project.id],
+    });
+
+    render(
+      <Timeline
+        activities={[activity]}
+        daily={buildResolvedDaily({ endedAt: null, date: TEST_DATE })}
+        dateKey={TEST_DATE}
+        activityTypesById={new Map([[type.id, type]])}
+        projectsById={new Map([[project.id, project]])}
+        paymentLabelsById={new Map()}
+        onSelectActivity={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText("旅行プロジェクト")).toBeInTheDocument();
+    expect(screen.getByText("旅行活動")).toBeInTheDocument();
+  });
+
+  it("TC-DT4-11: プロジェクト見出し要素（指定あり）が border-b 相当のクラスを持つ", () => {
+    const type = buildActivityType({ id: "type-dt11" as ActivityTypeId, name: "作業" });
+    const project = buildProject({ id: "proj-dt11" as ProjectId, title: "下線テストプロジェクト" });
+    const activity = buildActivity({
+      id: "act-dt11" as ActivityId,
+      title: "下線テスト活動",
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: `${TEST_DATE}T09:00:00.000Z`,
+      typeId: type.id,
+      projectIds: [project.id],
+    });
+
+    render(
+      <Timeline
+        activities={[activity]}
+        daily={buildResolvedDaily({ endedAt: null, date: TEST_DATE })}
+        dateKey={TEST_DATE}
+        activityTypesById={new Map([[type.id, type]])}
+        projectsById={new Map([[project.id, project]])}
+        paymentLabelsById={new Map()}
+        onSelectActivity={() => undefined}
+      />,
+    );
+
+    // プロジェクト名を含む見出しの親要素が border-b クラスを持つ
+    const heading = screen.getByText("下線テストプロジェクト");
+    const wrapper = heading.closest("[data-testid='project-heading-card']");
+    expect(wrapper).not.toBeNull();
+    expect(wrapper?.className).toMatch(/border-b/);
+  });
+
+  it("TC-DT4-13: アクティビティカード本文要素が whitespace-pre-line クラスを持つ（改行反映）", () => {
+    const type = buildActivityType({ id: "type-dt13" as ActivityTypeId, name: "作業" });
+    const activity = buildActivity({
+      id: "act-dt13" as ActivityId,
+      title: "メモ改行テスト活動",
+      body: "行1\n行2\n行3",
+      startedAt: `${TEST_DATE}T08:00:00.000Z`,
+      endedAt: `${TEST_DATE}T09:00:00.000Z`,
+      typeId: type.id,
+      projectIds: [],
+    });
+
+    render(
+      <Timeline
+        activities={[activity]}
+        daily={buildResolvedDaily({ endedAt: null, date: TEST_DATE })}
+        dateKey={TEST_DATE}
+        activityTypesById={new Map([[type.id, type]])}
+        projectsById={new Map()}
+        paymentLabelsById={new Map()}
+        onSelectActivity={() => undefined}
+      />,
+    );
+
+    // body テキストを含む p 要素が whitespace-pre-line クラスを持つ
+    // getByText はデフォルトでテキストを正規化（改行→スペース）するため normalizer を使わず
+    // 部分マッチで本文要素を取得する
+    const bodyText = screen.getByText("行1", { exact: false });
+    const pEl = bodyText.closest("p");
+    expect(pEl).not.toBeNull();
+    expect(pEl?.className).toMatch(/whitespace-pre-line/);
   });
 
   it("TC-FIX-08: typeId が null のアクティビティは種類バッジが表示されず、kind バーがグレー", () => {

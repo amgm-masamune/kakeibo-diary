@@ -5,6 +5,7 @@ import type { KakeiboDB } from "@/lib/db";
 import { setupTestDb, cleanupTestDb } from "@/test/test-db";
 import DailyPage from "@/app/page";
 import { renderWithProviders } from "./render";
+import { computeCreateDefaultStartedAt } from "@/lib/domain/activity-placement";
 import {
   TEST_DATE,
   buildActivity,
@@ -58,7 +59,7 @@ describe("Activity placement integration", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "記録を追加" }));
 
-    expect(await screen.findByLabelText("開始")).toBeInTheDocument();
+    expect(await screen.findByLabelText("開始 日付")).toBeInTheDocument();
     expect(screen.getByText("共通の親")).toBeInTheDocument();
   });
 
@@ -348,9 +349,11 @@ describe("アクティビティ作成の2系統（TC-ACR）", () => {
     await userEvent.clear(titleInput);
     await userEvent.type(titleInput, "終了済みの子");
 
-    // 子に開始・終了時刻を設定（子は完了済み）
-    fireEvent.change(screen.getByLabelText("開始"), { target: { value: "2026-05-28T09:00" } });
-    fireEvent.change(screen.getByLabelText("終了"), { target: { value: "2026-05-28T10:00" } });
+    // 子に開始・終了時刻を設定（子は完了済み）。日付欄＋時刻欄に分割済み（TC-DT4-01/02）
+    fireEvent.change(screen.getByLabelText("開始 日付"), { target: { value: "2026-05-28" } });
+    fireEvent.change(screen.getByLabelText("開始 時刻"), { target: { value: "09:00" } });
+    fireEvent.change(screen.getByLabelText("終了 日付"), { target: { value: "2026-05-28" } });
+    fireEvent.change(screen.getByLabelText("終了 時刻"), { target: { value: "10:00" } });
 
     await userEvent.click(screen.getByRole("button", { name: "追加" }));
 
@@ -388,5 +391,50 @@ describe("アクティビティ作成の2系統（TC-ACR）", () => {
     const newActivity = allActivities.find((a) => a.title === "続けて作成");
     expect(newActivity).toBeDefined();
     expect(newActivity?.parentId).toBe(deepestParentId);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────
+// TC-DT4-07/08: computeCreateDefaultStartedAt の新規⑫仕様（純関数テスト）
+// ────────────────────────────────────────────────────────────────
+
+const PLACEMENT_TODAY = "2026-06-10";
+const PLACEMENT_PAST = "2026-05-28";
+const PLACEMENT_NOW_ISO = `${PLACEMENT_TODAY}T09:30:00.000Z`;
+
+describe("computeCreateDefaultStartedAt（新規⑫）", () => {
+  it("TC-DT4-07: 過去日・デイリー無しのとき、戻り値の日付が focusedDate になる（今日ではない）", () => {
+    const result = computeCreateDefaultStartedAt({
+      focusedDate: PLACEMENT_PAST,
+      today: PLACEMENT_TODAY,
+      dailyStartedAt: undefined,
+      nowIso: PLACEMENT_NOW_ISO,
+    });
+    // 日付部分が focusedDate（PLACEMENT_PAST）であること
+    const resultDate = new Date(result).toLocaleDateString("sv-SE"); // YYYY-MM-DD
+    expect(resultDate).toBe(PLACEMENT_PAST);
+    // 今日（PLACEMENT_TODAY）ではないこと
+    expect(resultDate).not.toBe(PLACEMENT_TODAY);
+  });
+
+  it("TC-DT4-08（回帰）: focusedDate=今日→現在時刻（nowIso）を返す", () => {
+    const result = computeCreateDefaultStartedAt({
+      focusedDate: PLACEMENT_TODAY,
+      today: PLACEMENT_TODAY,
+      dailyStartedAt: undefined,
+      nowIso: PLACEMENT_NOW_ISO,
+    });
+    expect(result).toBe(PLACEMENT_NOW_ISO);
+  });
+
+  it("TC-DT4-08（回帰）: focusedDate=過去日かつ dailyStartedAt あり→ dailyStartedAt を返す", () => {
+    const dailyStartedAt = `${PLACEMENT_PAST}T06:30:00.000Z`;
+    const result = computeCreateDefaultStartedAt({
+      focusedDate: PLACEMENT_PAST,
+      today: PLACEMENT_TODAY,
+      dailyStartedAt,
+      nowIso: PLACEMENT_NOW_ISO,
+    });
+    expect(result).toBe(dailyStartedAt);
   });
 });

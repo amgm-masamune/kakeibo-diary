@@ -22,6 +22,7 @@ import { listTopPresets, bumpPresetUsage, createActivityPreset } from "@/lib/db/
 
 import {
   calendarModeAtom,
+  weekStartDayAtom,
   createSheetOpenAtom,
   createSheetDefaultTitleAtom,
   createSheetDefaultTypeIdAtom,
@@ -30,6 +31,13 @@ import {
   dailyDrawerOpenAtom,
 } from "@/state/ui";
 import { todayYmd, localYmd } from "@/lib/formatters";
+import {
+  getWeekDates,
+  addDaysYmd,
+  addMonthsYmd,
+  resolveTodayTarget,
+} from "@/lib/domain/calendar";
+import { IconChevDown } from "@/components/icons/Icon";
 import { sumAmounts } from "@/lib/domain/payment-aggregation";
 import { findOngoingSleep } from "@/lib/domain/sleep-helpers";
 import type { WeekDay } from "@/components/daily/week-strip";
@@ -37,20 +45,10 @@ import type { Activity, ActivityId, ActivityTypeId, ActivityPreset } from "@/lib
 
 const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"] as const;
 
-function getWeekDates(focusedDate: string): string[] {
-  const d = new Date(focusedDate + "T00:00:00");
-  const sun = new Date(d);
-  sun.setDate(d.getDate() - d.getDay());
-  return Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(sun);
-    day.setDate(sun.getDate() + i);
-    return day.toISOString().slice(0, 10);
-  });
-}
-
 export default function DailyPage() {
   const [focusedDate, setFocusedDate] = useAtom(focusedDateAtom);
   const [calMode, setCalMode] = useAtom(calendarModeAtom);
+  const [weekStart] = useAtom(weekStartDayAtom);
   const [drawerIntent, setDrawerIntent] = useAtom(drawerIntentAtom);
   const [createSheetOpen, setCreateSheet] = useAtom(createSheetOpenAtom);
   const setDefaultTitle = useSetAtom(createSheetDefaultTitleAtom);
@@ -130,14 +128,14 @@ export default function DailyPage() {
   }, [allActivitiesRaw, data.projectsById]);
 
   const weekDays = useMemo<WeekDay[]>(() => {
-    return getWeekDates(focusedDate).map((date) => ({
+    return getWeekDates(focusedDate, weekStart).map((date) => ({
       date,
       day: Number(date.slice(-2)),
       weekday: WEEKDAY_JP[new Date(date + "T00:00:00").getDay()],
       dotColors: dotsByDate.get(date) ?? [],
       isToday: date === today,
     }));
-  }, [focusedDate, today, dotsByDate]);
+  }, [focusedDate, weekStart, today, dotsByDate]);
 
   const dotCountByDay = useMemo(() => {
     const counts: Record<number, number> = {};
@@ -173,6 +171,25 @@ export default function DailyPage() {
   /** デイリードロワーを開く。 */
   function handleOpenDailyDrawer(): void {
     setDailyDrawerOpen(true);
+  }
+
+  /** 前の週／月へ移動する（週モードは7日前、月モードは1ヶ月前）。 */
+  function handlePrev(): void {
+    setFocusedDate((d) => (calMode === "month" ? addMonthsYmd(d, -1) : addDaysYmd(d, -7)));
+  }
+
+  /** 次の週／月へ移動する（週モードは7日後、月モードは1ヶ月後）。 */
+  function handleNext(): void {
+    setFocusedDate((d) => (calMode === "month" ? addMonthsYmd(d, 1) : addDaysYmd(d, 7)));
+  }
+
+  /**
+   * 「今日」へ移動する。
+   * 進行中デイリーがあればその日、なければ最後の完了デイリーの翌日、
+   * どちらも無ければ暦上の今日へフォーカスを移す。
+   */
+  function handleToday(): void {
+    setFocusedDate(resolveTodayTarget(data.allDailies, today));
   }
 
   function handleCreate(): void {
@@ -291,8 +308,10 @@ export default function DailyPage() {
           month={month}
           activityCount={monthActivityCount}
           totalSpent={monthTotalSpent}
-          isExpanded={calMode === "month"}
-          onToggle={() => setCalMode((m) => (m === "month" ? "week" : "month"))}
+          mode={calMode}
+          onPrev={handlePrev}
+          onNext={handleNext}
+          onToday={handleToday}
         />
 
         {calMode === "month" ? (
@@ -302,6 +321,7 @@ export default function DailyPage() {
             selectedDate={focusedDate}
             today={today}
             dotCountByDay={dotCountByDay}
+            weekStart={weekStart}
             onSelect={setFocusedDate}
           />
         ) : (
@@ -311,6 +331,24 @@ export default function DailyPage() {
             onSelect={setFocusedDate}
           />
         )}
+
+        {/* 週⇔月の表示切り替えトグル（カレンダー中央下部・ダッシュボード上） */}
+        <div className="flex justify-center pb-1.5">
+          <button
+            type="button"
+            onClick={() => setCalMode((m) => (m === "month" ? "week" : "month"))}
+            aria-label={calMode === "month" ? "月カレンダーを閉じる" : "月カレンダーを開く"}
+            aria-expanded={calMode === "month"}
+            className="w-9 h-6 rounded-pill border border-border bg-surface text-text-secondary inline-flex items-center justify-center"
+          >
+            <span
+              className="inline-flex transition-transform duration-[var(--duration-base)] ease-[var(--ease-out)]"
+              style={{ transform: calMode === "month" ? "rotate(180deg)" : "none" }}
+            >
+              <IconChevDown size={14} />
+            </span>
+          </button>
+        </div>
 
         {/* ダッシュボードエリア — デイリーあり: DailySummary / なし: EmptyDay（TC-DDB-01, TC-DDB-02） */}
         {/* CreateSheet・ドロワーが開いているとき非表示（TC-TLB-07）。 */}

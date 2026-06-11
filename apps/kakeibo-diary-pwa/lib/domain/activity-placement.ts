@@ -1,4 +1,5 @@
 import type { Activity, ActivityId } from "./types";
+import { combineLocalDateTime, formatTime } from "../formatters";
 
 /**
  * 編集中のアクティビティに対して「子アクティビティを作成」したときの、
@@ -27,11 +28,12 @@ export function computeChildStartedAt(
 }
 
 /**
- * 新規アクティビティ作成時のデフォルト開始時刻を求める（新規⑩）。
+ * 新規アクティビティ作成時のデフォルト開始時刻を求める（新規⑩・⑫）。
  *
- * 過去の日付（見ているカレンダー日付が今日でない）を見ているときは、
- * その見ているデイリーの開始時刻を既定とする（＝過去の記録の追加）。
- * デイリーが無い、または今日を見ているときは現在時刻とする。
+ * - focusedDate = today: 現在時刻（日付=今日）を返す。
+ * - focusedDate = 過去日 かつ dailyStartedAt あり: dailyStartedAt を返す（新規⑩踏襲）。
+ * - focusedDate = 過去日 かつ dailyStartedAt なし: 日付=focusedDate・時刻=現在時刻 を返す（新規⑫修正点）。
+ *   従来は nowIso（今日の日付）を返していたが、focusedDate の日付＋現在時刻に修正する。
  */
 export function computeCreateDefaultStartedAt(input: {
   focusedDate: string;
@@ -40,8 +42,11 @@ export function computeCreateDefaultStartedAt(input: {
   nowIso: string;
 }): string {
   const { focusedDate, today, dailyStartedAt, nowIso } = input;
-  if (focusedDate !== today && dailyStartedAt) return dailyStartedAt;
-  return nowIso;
+  if (focusedDate === today) return nowIso;
+  if (dailyStartedAt) return dailyStartedAt;
+  // 過去日・デイリー無し: 日付=focusedDate、時刻=現在時刻
+  const nowHhmm = formatTime(nowIso);
+  return combineLocalDateTime(focusedDate, nowHhmm);
 }
 
 /**

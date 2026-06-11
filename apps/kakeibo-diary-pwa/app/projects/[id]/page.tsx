@@ -83,6 +83,11 @@ export default function ProjectDetailPage() {
                   <div className="text-caption text-text-secondary font-mono-num">
                     {a.startedAt.slice(0, 10)} {formatTime(a.startedAt)}
                   </div>
+                  {a.body && (
+                    <p className="mt-1 text-caption text-text-secondary whitespace-pre-line line-clamp-3">
+                      {a.body}
+                    </p>
+                  )}
                 </Link>
               </li>
             ))}

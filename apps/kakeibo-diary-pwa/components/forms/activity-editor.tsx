@@ -6,7 +6,12 @@ import { clsx } from "clsx";
 import { IconChevLeft, IconClose, IconPlus, KindIcon } from "@/components/icons/Icon";
 import { useActivityEditor } from "@/hooks/useActivityEditor";
 import { inferKind } from "@/lib/domain/kind";
-import { toDatetimeLocalInput, fromDatetimeLocalInput } from "@/lib/formatters";
+import {
+  toDatetimeLocalInput,
+  fromDatetimeLocalInput,
+  splitDateTime,
+  joinDateTime,
+} from "@/lib/formatters";
 import type { Activity, ActivityId, ActivityTypeId, Importance, PaymentLabel, ProjectId } from "@/lib/domain/types";
 import type { PaymentDraft } from "@/lib/domain/tag-presets";
 
@@ -80,8 +85,10 @@ export function ActivityEditor({
     presetParentId: (presetParentId ?? null) as ActivityId | null,
   });
 
-  const startValue = toDatetimeLocalInput(draft.startedAt);
-  const endValue = draft.endedAt ? toDatetimeLocalInput(draft.endedAt) : "";
+  const startLocal = toDatetimeLocalInput(draft.startedAt);
+  const endLocal = draft.endedAt ? toDatetimeLocalInput(draft.endedAt) : "";
+  const startSplit = splitDateTime(startLocal);
+  const endSplit = splitDateTime(endLocal);
 
   return (
     <div className="max-w-[640px] mx-auto pb-20 min-h-dvh">
@@ -122,18 +129,32 @@ export function ActivityEditor({
           autoFocus={!existing}
         />
 
-        {/* Time row */}
+        {/* Time row（日付欄＋時刻欄に分割・新規⑪b）*/}
         <div className="flex gap-2 mt-4">
           <div className="flex-1">
             <FormLabel>開始</FormLabel>
-            <input
-              type="datetime-local"
-              value={startValue}
-              onChange={(e) =>
-                update("startedAt", fromDatetimeLocalInput(e.target.value))
-              }
-              className={datetimeInputClass}
-            />
+            <div className="flex gap-1">
+              <input
+                type="date"
+                aria-label="開始 日付"
+                value={startSplit.date}
+                onChange={(e) => {
+                  const newDate = e.target.value;
+                  update("startedAt", fromDatetimeLocalInput(joinDateTime(newDate, startSplit.time || "00:00")));
+                }}
+                className={datetimeInputClass}
+              />
+              <input
+                type="time"
+                aria-label="開始 時刻"
+                value={startSplit.time}
+                onChange={(e) => {
+                  const newTime = e.target.value;
+                  update("startedAt", fromDatetimeLocalInput(joinDateTime(startSplit.date, newTime)));
+                }}
+                className={datetimeInputClass}
+              />
+            </div>
           </div>
           <div className="flex-1">
             <FormLabel>
@@ -142,17 +163,37 @@ export function ActivityEditor({
                 未指定で「進行中」
               </span>
             </FormLabel>
-            <input
-              type="datetime-local"
-              value={endValue}
-              onChange={(e) =>
-                update(
-                  "endedAt",
-                  e.target.value ? fromDatetimeLocalInput(e.target.value) : null,
-                )
-              }
-              className={datetimeInputClass}
-            />
+            <div className="flex gap-1">
+              <input
+                type="date"
+                aria-label="終了 日付"
+                value={endSplit.date}
+                onChange={(e) => {
+                  const newDate = e.target.value;
+                  if (!newDate) {
+                    update("endedAt", null);
+                  } else {
+                    update("endedAt", fromDatetimeLocalInput(joinDateTime(newDate, endSplit.time || "00:00")));
+                  }
+                }}
+                className={datetimeInputClass}
+              />
+              <input
+                type="time"
+                aria-label="終了 時刻"
+                value={endSplit.time}
+                onChange={(e) => {
+                  const newTime = e.target.value;
+                  if (!newTime && !endSplit.date) {
+                    update("endedAt", null);
+                  } else {
+                    const date = endSplit.date || startSplit.date;
+                    update("endedAt", fromDatetimeLocalInput(joinDateTime(date, newTime)));
+                  }
+                }}
+                className={datetimeInputClass}
+              />
+            </div>
           </div>
         </div>
 
